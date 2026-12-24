@@ -39,12 +39,12 @@ class Dataset_gmem(Dataset):
             # X, Z and Y needs to be list of columns or a column
             self.x = self.data[X].values
             self.z = [self.data[z].values for z in Z]
-            self.y = self.data[y].values
-        elif isinstance(data, np.array):
+            self.y = np.zeros(len(data)) if y is None else self.data[y].values
+        elif isinstance(data, np.ndarray):
             # X, Z and Y needs to be list of integers
             self.x = self.data[:, X]
             self.z = [self.data[:, z] for z in Z]
-            self.y = self.data[:, y]
+            self.y = np.zeros(len(data)) if y is None else self.data[:, y]
         else:
             raise Exception('not good data type')
         self.y = torch.tensor(self.y,  dtype=torch.float32).unsqueeze(-1)
@@ -52,8 +52,7 @@ class Dataset_gmem(Dataset):
         self.z = [torch.tensor(z, dtype=torch.float32) for z in self.z]
         self.z = self.pad_tensors(self.z)
         self.z = torch.transpose(self.z, 0, 1)
-        print(self.z.size())
-        self.group_ids = torch.tensor(group_ids, dtype=torch.long)
+        self.group_ids = torch.as_tensor(np.asarray(group_ids), dtype=torch.long)
         self.transform = transform
 
     def __len__(self):
@@ -154,7 +153,7 @@ class Dataset_simulated(Dataset):
         self.y = torch.tensor(self.y,  dtype=torch.float32).unsqueeze(-1)
         self.x = torch.tensor(self.x, dtype=torch.float32)
         self.z = torch.tensor(self.z, dtype=torch.float32)
-        self.group_ids = torch.tensor(group_ids, dtype=torch.long)
+        self.group_ids = torch.as_tensor(np.asarray(group_ids), dtype=torch.long)
         self.transform = transform
 
     def __len__(self):
@@ -225,7 +224,7 @@ def generate_dataloader_indexed(dataset):
     '''
 
     # Train loaders by batch of same iDs
-    group_ids = np.array(dataset.group_ids)
+    group_ids = dataset.group_ids.cpu().numpy()
     grp_unique_ids = np.array(dataset.grp_unique_ids)
     dataloaders_idx = []
 

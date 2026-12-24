@@ -21,7 +21,7 @@ def parse_version(fpath):
         def visit_Assign(self, node):
             for target in node.targets:
                 if getattr(target, "id", None) == "__version__":
-                    self.version = node.value.s
+                    self.version = node.value.value
 
     visitor = VersionVisitor()
     visitor.visit(pt)
@@ -121,16 +121,14 @@ if __name__ == "__main__":
     setup(
         name=NAME,
         version=VERSION,
-        description="A library for fast General Mixed Effect Models (GMEM) leaning and prediction",
+        description="A library for fast General Mixed Effect Models (GMEM) learning and prediction",
         packages=find_packages(exclude=["test"]),
         author="Matthieu Cordier",
         author_email="matt.cordier.95@gmail.com",
-        url="https://github.com/pygmem/pygmem",
+        url="https://github.com/mcordier/pygmem",
         license="Open Source",
         classifiers=[
-            "Programming Language :: Python :: 3.6",
-            "Programming Language :: Python :: 3.7",
-            "Programming Language :: Python :: 3.8",
+            "Programming Language :: Python :: 3",
             "Intended Audience :: Research",
             "Operating System :: Unix",
             "Operating System :: POSIX",
@@ -140,7 +138,7 @@ if __name__ == "__main__":
             "Topic :: Scientific/Engineering :: Machine Learning",
             "Topic :: Scientific/Engineering :: Mixed Effects Models",
         ],
-        long_description=parse_description("README.md"),
-        long_description_content_type="text/markdown",
+        long_description=parse_description("README.rst"),
+        long_description_content_type="text/x-rst",
         install_requires=parse_requirements("requirements.txt"),
     )
