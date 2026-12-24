@@ -76,7 +76,14 @@ class GMEM():
     def build_model(self, X, Z, group_ids):
         self.n_X = len(X)
         self.n_Z = [len(Z[i]) for i in range(len(Z))]
-        self.n_groups = len(np.unique(group_ids, axis=0)[0])
+        ids = np.asarray(group_ids)
+        if (ids.ndim != 2 or ids.shape[0] != 1 or len(Z) != 1 or
+                not ids.size or not np.issubdtype(ids.dtype, np.integer)):
+            raise ValueError("Expected one nonempty grouping factor of integer IDs.")
+        unique = np.unique(ids)
+        if not np.array_equal(unique, np.arange(len(unique))):
+            raise ValueError("Training group IDs must be contiguous and start at zero.")
+        self.n_groups = len(unique)
         if (len(self.enc_in) + len(self.enc_out)) > 0:
             # self.model = networks.BlockNet(self.n_X, self.n_Z, n_groups)
             model = networks.MemeNet(self.n_X, self.n_Z, 
@@ -87,21 +94,30 @@ class GMEM():
         return(model)
 
     def predict(self, df, X, Z, group_ids):
-        df['y_f'] = -1
-        dataset = Dataset_gmem(df, X, Z, group_ids, 'y_f')
-        train_dataloader = DataLoader(dataset, batch_size=100,
-                                        shuffle=True, num_workers=0)
-        running_loss = 0
-        res = []
-        for i_batch, sample_batched in enumerate(train_dataloader):
-            x, z, y, group_id = sample_batched['x'], sample_batched[
-                'z'], sample_batched['y'], sample_batched['group_ids'][0]
-            print(sample_batched['group_ids'])
-            eta_hat = self.model(x, z, group_id)
-            y_pred = self.theta(eta_hat)
-            print(y_pred.size())
-            res+=y_pred[:, 0].tolist()
-        return(np.array(res))
+        """Return one prediction per input row, preserving order and caller data."""
+        if self.model is None:
+            raise RuntimeError("Fit the model before prediction.")
+        ids = np.asarray(group_ids)
+        if ids.shape != (1, len(df)) or len(Z) != 1:
+            raise ValueError("Expected one grouping factor with one ID per row.")
+        if len(df) == 0:
+            return np.empty(0)
+        if (not np.issubdtype(ids.dtype, np.integer) or
+                ids.min() < 0 or ids.max() >= self.n_groups):
+            raise ValueError("Unknown group ID.")
+        dataset = Dataset_gmem(df, X, Z, ids, None)
+        batches = DataLoader(dataset, batch_size=100, shuffle=False, num_workers=0)
+        output = []
+        training = self.model.training
+        try:
+            self.model.eval()
+            with torch.no_grad():
+                for batch in batches:
+                    eta = self.model(batch["x"], batch["z"], batch["group_ids"][0])
+                    output.append(self.theta(eta).reshape(len(batch["x"])).cpu())
+        finally:
+            self.model.train(training)
+        return torch.cat(output).numpy()
 
     def fit(
         self,
@@ -404,7 +420,7 @@ class GaussianLinearMixedEffectModel(GMEM):
         max_iterations=1,
         criterion = torch.nn.MSELoss(reduction='sum')
     ):
-        super().__init__()
+        super().__init__(max_iterations=max_iterations, criterion=criterion)
         self.theta=lambda x: x
         self.enc_in=[]
         self.enc_out=[]
@@ -458,7 +474,7 @@ class PoissonLinearMixedEffectModel(GMEM):
         max_iterations=1,
         criterion = torch.nn.MSELoss(reduction='sum')
     ):
-        super().__init__()
+        super().__init__(max_iterations=max_iterations, criterion=criterion)
         self.theta=torch.exp
         self.enc_in=[]
         self.enc_out=[]
@@ -512,8 +528,8 @@ class LogitLinearMixedEffectModel(GMEM):
         max_iterations=1,
         criterion = torch.nn.MSELoss(reduction='sum')
     ):
-        super().__init__()
-        self.theta=torch.logit
+        super().__init__(max_iterations=max_iterations, criterion=criterion)
+        self.theta=torch.sigmoid
         self.enc_in=[]
         self.enc_out=[]
 

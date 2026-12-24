@@ -124,6 +124,11 @@ class LinearMixedEffects_fast(torch.nn.Module):
         self.synchronize_linear_r()
 
     def forward(self, x, z, idx, embedding=True):
+        # The dataset batches random effects as (rows, factors, features).
+        if z.ndim == 3:
+            if z.shape[1] != 1:
+                raise ValueError("Expected one random-effects factor.")
+            z = z[:, 0, :]
         if not embedding:
             fixed_effect = self.linear_f(x)
             rand_effect = self.linears[idx](z)  # .view((1, -1))
