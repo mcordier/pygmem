@@ -106,3 +106,23 @@ def test_full_rank_columns_can_still_alias_variances():
         MixedModel("y ~ x + (1 + x | id)").fit(data)
     # A third distinct row makes the three quadratic coefficients identifiable.
     MixedModel("y ~ x + (1 + x | id)").fit(data.assign(x=data.id % 3))
+
+
+def test_gaussian_line_search_recovery(monkeypatch, sample):
+    from scipy.optimize import OptimizeResult, minimize
+
+    from pygmem import _gaussian
+
+    # Reproduce an intermittent SciPy line-search exit without relying on CPU rounding.
+    def stop_line_search(fun, x0, **kwargs):
+        if kwargs["method"] == "L-BFGS-B":
+            return OptimizeResult(x=x0, success=False, message="ABNORMAL_TERMINATION_IN_LNSRCH")
+        return minimize(fun, x0, **kwargs)
+
+    monkeypatch.setattr(_gaussian, "minimize", stop_line_search)
+    fit = MixedModel("y ~ x + (1 + x | id)").fit(sample)
+    reference = MixedLM.from_formula("y ~ x", sample, groups="id", re_formula="1 + x").fit(
+        reml=False
+    )
+    assert fit.log_likelihood_ == pytest.approx(reference.llf, abs=1e-5)
+    np.testing.assert_allclose(fit.predict(sample), reference.fittedvalues, atol=1e-4)

@@ -107,14 +107,25 @@ def fit_gaussian(x: Tensor, y: Tensor, z: Tensor, index: Tensor, groups: int):
         return loss.item(), grad.numpy()
 
     rows, cols = torch.tril_indices(q, q)
+    bounds = [(0.0, None)] if q == 1 else None
     result = minimize(
         objective,
         (rows == cols).double().numpy(),
         jac=True,
         method="L-BFGS-B",
-        bounds=[(0.0, None)] if q == 1 else None,
+        bounds=bounds,
         options={"ftol": 1e-12, "gtol": 1e-7, "maxls": 50},
     )
+    if not result.success and str(result.message).startswith("ABNORMAL"):
+        # A Wolfe line search can stall at machine precision. Retry from the
+        # last iterate with a derivative-free search on the same likelihood.
+        result = minimize(
+            lambda values: evaluate(torch.from_numpy(values))[0].item(),
+            result.x,
+            method="Powell",
+            bounds=bounds,
+            options={"ftol": 1e-12, "xtol": 1e-8},
+        )
     if not result.success:
         raise RuntimeError(f"Gaussian fit failed: {result.message}")
     params = torch.from_numpy(result.x)
