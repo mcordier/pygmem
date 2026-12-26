@@ -1,18 +1,17 @@
 import torch
-from torch.autograd import Variable
 from torch.nn import functional as F
 
 
 class LinearRegression(torch.nn.Module):
-    '''
+    """
     Simple Linear Regression, for the fixed effects
 
     Args:
     ----------
-    '''
+    """
 
     def __init__(self, n_X, n_y=1):
-        super(LinearRegression, self).__init__()
+        super().__init__()
         self.linear = torch.nn.Linear(n_X, n_y)
         torch.nn.init.normal_(self.linear.weight, std=1e-3)
         torch.nn.init.normal_(self.linear.bias, std=1e-3)
@@ -22,17 +21,17 @@ class LinearRegression(torch.nn.Module):
 
 
 class LinearRandomEffects(torch.nn.Module):
-    '''
+    """
     Linear Random Effect Model
 
     Args:
     ----------
         n_group : int
             number of individual coefficient to learn
-    '''
+    """
 
     def __init__(self, n_Z, n_group):
-        super(LinearRandomEffects, self).__init__()
+        super().__init__()
         self.embeddings1 = torch.nn.Embedding(n_group, n_Z)
         torch.nn.init.normal_(self.embeddings1.weight, std=1e-7)
         self.embeddings2 = torch.nn.Embedding(n_group, 1)
@@ -46,21 +45,21 @@ class LinearRandomEffects(torch.nn.Module):
 
 
 class LinearMixedEffects_fast(torch.nn.Module):
-    '''
+    """
     Linear Mixed Effect Model, but suited for coordinated gradient descent.
-    Indeed, we can put the parameters individually into different pytorch 
-    optimizers, and then update the coefficient faster, thanks to the 
-    ModuleDict (Dictionary of linear models). There is in this model, the 
+    Indeed, we can put the parameters individually into different pytorch
+    optimizers, and then update the coefficient faster, thanks to the
+    ModuleDict (Dictionary of linear models). There is in this model, the
     fixed effects AND the random effects.
 
     Args:
     ----------
         n_group : int
             number of individual coefficient to learn
-    '''
+    """
 
     def __init__(self, n_X, n_Z, n_group, n_y=1):
-        super(LinearMixedEffects_fast, self).__init__()
+        super().__init__()
         self.linear_f = LinearRegression(n_X)
         print(n_Z, n_y, n_group)
         values = [torch.nn.Linear(n_Z, n_y) for i in range(n_group)]
@@ -68,7 +67,7 @@ class LinearMixedEffects_fast(torch.nn.Module):
             torch.nn.init.normal_(val.weight, std=1e-7)
             torch.nn.init.normal_(val.bias, std=1e-7)
         keys = [str(i) for i in range(n_group)]
-        self.linears = torch.nn.ModuleDict(dict(zip(keys, values)))
+        self.linears = torch.nn.ModuleDict(dict(zip(keys, values, strict=True)))
 
     def forward(self, x, z, idx):
         fixed_effect = self.linear_f(x)
@@ -77,9 +76,9 @@ class LinearMixedEffects_fast(torch.nn.Module):
 
 
 class BlockNet(torch.nn.Module):
-    '''
+    """
     Linear Mixed Effect Model, but suited for coordinated gradient descent.
-    Indeed, we can put the parameters individually into different pytorch 
+    Indeed, we can put the parameters individually into different pytorch
     optimizers, and then update the coefficient faster, thanks to the ModuleDict
     (Dictionary of linear models). There is in this model, the fixed effects AND
     the random effects.
@@ -88,10 +87,10 @@ class BlockNet(torch.nn.Module):
     ----------
         n_group : int
             number of individual coefficient to learn
-    '''
+    """
 
     def __init__(self, n_X, n_Z, n_group, n_y=1):
-        super(BlockNet, self).__init__()
+        super().__init__()
         self.fc1 = torch.nn.Linear(n_X, 10)
         self.fc2 = torch.nn.Linear(10, 20)
         self.fc3 = torch.nn.Linear(20, 2)
@@ -109,7 +108,7 @@ class BlockNet(torch.nn.Module):
 
 
 class MemeNet(torch.nn.Module):
-    '''
+    """
     Linear Mixed Effect Model, but suited for coordinated gradient descent.
     Indeed, we can put the parameters individually into different pytorch
     optimizers, and then update the coefficient faster, thanks to the ModuleDict
@@ -120,20 +119,17 @@ class MemeNet(torch.nn.Module):
     ----------
         n_group : int
             number of individual coefficient to learn
-    '''
+    """
 
-    def __init__(self, n_X, n_Z, n_group, enc_in=[1, 4], enc_out=[2, 30, 1]):
-        super(MemeNet, self).__init__()
+    def __init__(self, n_X, n_Z, n_group, enc_in=(1, 4), enc_out=(4, 30, 1)):
+        super().__init__()
         # self.fc1 = torch.nn.Linear(n_X, n_X)
 
-        self.fc_in = [torch.nn.Linear(enc_in[i], enc_in[i+1]) for i in range(
-            len(enc_in)-1)]
-        self.linear_mixed_effects = LinearMixedEffects_fast(enc_in[-1],
-                                                            enc_in[-1],
-                                                            n_group,
-                                                            n_y=enc_out[0])
-        self.fc_out = [torch.nn.Linear(
-            enc_out[i], enc_out[i+1]) for i in range(len(enc_out)-1)]
+        self.fc_in = [torch.nn.Linear(enc_in[i], enc_in[i + 1]) for i in range(len(enc_in) - 1)]
+        self.linear_mixed_effects = LinearMixedEffects_fast(
+            enc_in[-1], enc_in[-1], n_group, n_y=enc_out[0]
+        )
+        self.fc_out = [torch.nn.Linear(enc_out[i], enc_out[i + 1]) for i in range(len(enc_out) - 1)]
         self.linear_f = self.linear_mixed_effects.linear_f
         self.linears = self.linear_mixed_effects.linears
 
@@ -149,11 +145,11 @@ class MemeNet(torch.nn.Module):
             else:
                 x = F.tanh(fci(x))
 
-        return(x)
+        return x
 
 
 class MatrixFactorization(torch.nn.Module):
-    '''Matrix Factorization model.
+    """Matrix Factorization model.
 
     Args:
     ----------
@@ -161,29 +157,25 @@ class MatrixFactorization(torch.nn.Module):
             number of individual coefficient to learn (number of rows
             in the matrix)
 
-        n_items : int 
-            number of columns (number of departure date in the popularity 
+        n_items : int
+            number of columns (number of departure date in the popularity
             prediction problem
 
         n_factor : int
-            Size of the vector representation. 
-    '''
+            Size of the vector representation.
+    """
 
     def __init__(self, n_users, n_items, n_factors=20):
         super().__init__()
-        self.user_factors = torch.nn.Embedding(n_users,
-                                               n_factors,
-                                               sparse=True)
-        self.item_factors = torch.nn.Embedding(n_items,
-                                               n_factors,
-                                               sparse=True)
+        self.user_factors = torch.nn.Embedding(n_users, n_factors, sparse=True)
+        self.item_factors = torch.nn.Embedding(n_items, n_factors, sparse=True)
 
     def forward(self, user, item):
         return (self.user_factors(user) * self.item_factors(item)).sum(1)
 
 
 class BiasedMatrixFactorization(torch.nn.Module):
-    '''Matrix Factorization model but with a bias.
+    """Matrix Factorization model but with a bias.
 
     Args:
     ----------
@@ -191,40 +183,31 @@ class BiasedMatrixFactorization(torch.nn.Module):
             number of individual coefficient to learn (number of rows
             in the matrix)
 
-        n_items : int 
-            number of columns (number of departure date in the popularity 
+        n_items : int
+            number of columns (number of departure date in the popularity
             prediction problem
 
         n_factors : int
-            Size of the vector representation. 
-    '''
+            Size of the vector representation.
+    """
 
     def __init__(self, n_users, n_items, n_factors=20):
         super().__init__()
-        self.user_factors = torch.nn.Embedding(n_users,
-                                               n_factors,
-                                               sparse=True)
+        self.user_factors = torch.nn.Embedding(n_users, n_factors, sparse=True)
         torch.nn.init.normal_(self.user_factors.weight, std=1e-8)
 
-        self.item_factors = torch.nn.Embedding(n_items,
-                                               n_factors,
-                                               sparse=True)
+        self.item_factors = torch.nn.Embedding(n_items, n_factors, sparse=True)
         torch.nn.init.normal_(self.item_factors.weight, std=1e-8)
 
-        self.user_biases = torch.nn.Embedding(n_users,
-                                              1,
-                                              sparse=True)
+        self.user_biases = torch.nn.Embedding(n_users, 1, sparse=True)
         torch.nn.init.normal_(self.user_biases.weight, std=1e-8)
 
-        self.item_biases = torch.nn.Embedding(n_items,
-                                              1,
-                                              sparse=True)
+        self.item_biases = torch.nn.Embedding(n_items, 1, sparse=True)
         torch.nn.init.normal_(self.item_biases.weight, std=1e-8)
 
     def forward(self, user, item):
         pred = self.user_biases(user) + self.item_biases(item)
-        pred += (self.user_factors(user) *
-                 self.item_factors(item)).sum(dim=1, keepdim=True)
+        pred += (self.user_factors(user) * self.item_factors(item)).sum(dim=1, keepdim=True)
         return pred.squeeze()
 
 
