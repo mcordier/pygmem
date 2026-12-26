@@ -31,3 +31,17 @@ Each commit should pass its checks and be safe to revert independently. Keep the
 For a bug, show what failed before and what passes now. For a numerical change, specify a reference, dtype and tolerance. For statistical comparisons, record the split unit, information available at prediction time, seeds, metric and baseline. Keep final evaluation data separate from model selection. Report regressions and null results.
 
 List the commands you actually ran and any checks still pending. Leave generated models, local data downloads and build artifacts out of commits.
+
+## Local checks
+
+With uv installed, run these from the project root.
+
+```sh
+uv sync --locked --python 3.13
+uv run ruff check pygmem tests
+uv run ruff format --check pygmem tests
+uv run pytest -q
+uv build --wheel
+```
+
+The lock uses CPU wheels on Linux x86-64. The distribution accepts a compatible PyTorch installation. Run legacy examples from a scratch directory with a link to `examples/data` to avoid overwriting the checked-in model.

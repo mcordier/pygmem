@@ -1,7 +1,1 @@
-numpy
-scipy
-pandas
-torch
-tqdm
-matplotlib
-numpy
+.

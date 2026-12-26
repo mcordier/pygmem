@@ -1,15 +1,3 @@
-
-.. -*- mode: rst -*-
-
-|PythonVersion|_
-
-
-.. |PythonVersion| image:: https://img.shields.io/badge/python-3.7%20%7C%203.8%20%7C%203.9-blue
-.. _PythonVersion: https://img.shields.io/badge/python-3.7%20%7C%203.8%20%7C%203.9-blue
-
-
-.. |PythonMinVersion| replace:: 3.7
-
 .. image:: doc/logos/pygmem-logo.png
 
 **pygmem** is a Python module for generalized (non linear) mixed effect models for statistical learning tasks built on top of pytorch. There are no inference of the variance like in more statistically oriented libraries. 
@@ -25,34 +13,9 @@ Website: To Come
 Installation
 ------------
 
-Dependencies
-~~~~~~~~~~~~
-
-scikit-learn requires:
-
-- Python (>= |PythonMinVersion|)
-- NumPy
-- SciPy
-- PyTorch
-- Pandas
-- Matplotlib
-- Tqdm
-
-=======
-
-**PyGmem is requiring Python |PythonMinVersion| at minimum**
-
-User installation
-~~~~~~~~~~~~~~~~~
-
-The easiest way to install PyGmem is using ``pip``. Go to the pygmem directory and run   ::
-
-    pip install .
-
-For developpers, you can run ::
-
-	pip install -e .
-
+Use Python 3.12 or newer. From the repository root, install with
+``python -m pip install .`` or run ``uv sync --locked`` for development.
+See `CONTRIBUTING.md <CONTRIBUTING.md>`_ for local checks.
 
 Important links
 ~~~~~~~~~~~~~~~
