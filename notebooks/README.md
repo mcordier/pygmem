@@ -40,14 +40,35 @@ Simulate Poisson counts with subject-specific phase shifts. Average the mean
 negative log likelihood over five datasets (seeds 10–14), with standard
 deviation across trials. Lower is better. The known-subject task holds out
 every fourth time point. The other task holds out all observations of 20 subjects.
+Each model uses the same shared weight penalty of 0.01.
 
 | Effect location | Known subjects | Unseen subjects |
 | --- | ---: | ---: |
-| None | 2.083 ± 0.091 | 2.054 ± 0.178 |
-| Log-rate intercept | 1.982 ± 0.065 | 2.053 ± 0.177 |
-| Before the hidden activation | 1.691 ± 0.053 | 2.096 ± 0.194 |
+| None | 2.0829 ± 0.0914 | 2.0539 ± 0.1778 |
+| Log-rate intercept | 1.9819 ± 0.0651 | 2.0531 ± 0.1770 |
+| Before the hidden activation | 1.6906 ± 0.0535 | 2.0935 ± 0.1908 |
 
 The latent model benefits from subject history on this simulator. It has more
 parameters and the simulator favors horizontal shifts. With zero history it shows
 no clear improvement. The unseen predictions set shifts to zero and do not
 integrate over the latent distribution.
+
+### Opposite slopes and training order
+
+The second half of the personalization notebook fits two noiseless groups
+with opposite slopes. Hold out every fourth point in each group and report
+mean RMSE ± sample standard deviation over five initializations (seeds 7–11).
+All models start from the same shared scalar projection for a given seed.
+Both schedules use Adam with a learning rate of 0.03 and 400 updates per
+parameter block.
+
+| Group effect | Joint | Alternating |
+| --- | ---: | ---: |
+| Intercept | 0.60553 ± 0.00000 | 0.60562 ± 0.00014 |
+| Slope | 0.02892 ± 0.00009 | 0.02891 ± 0.00009 |
+| Affine | 0.02892 ± 0.00009 | 0.03068 ± 0.00276 |
+
+The slope term lets the lines cross. The two schedules give similar
+errors for that model. Joint training uses 400 forward passes and
+alternating training uses 800. The comparison covers one controlled
+problem and the initialization varies while the observations stay fixed.
