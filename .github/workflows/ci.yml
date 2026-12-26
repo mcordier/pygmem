@@ -29,6 +29,7 @@ jobs:
           source .venv/bin/activate
           cd "$RUNNER_TEMP"
           python -m pytest -q "$GITHUB_WORKSPACE/tests"
+          python -m pytest -q --import-mode=prepend "$GITHUB_WORKSPACE/notebooks/test_validation.py"
       - name: Run notebooks against the wheel
         if: matrix.python == '3.13' && github.event_name == 'pull_request'
         run: |
