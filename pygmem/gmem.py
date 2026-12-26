@@ -17,6 +17,7 @@ from ._training import (
     optimize,
     response,
     validate_targets,
+    validate_training,
 )
 from .dataset import Dataset_gmem
 
@@ -111,6 +112,8 @@ class GMEM:
         """
         if any(arg is not None for arg in (X_val, Z_val, groups_val, y_val)):
             raise ValueError("Evaluate validation data separately with predict")
+        block_size = epochs if block_size is None else block_size
+        validate_training(epochs, block_size, strategy, lr_f, lr_r)
         dataset = self._dataset(df, X, Z, groups, y)
         if dataset.y is None:
             raise ValueError("Expected one target column")
@@ -140,7 +143,7 @@ class GMEM:
             lr=lr_f,
             lr_effects=lr_r,
             strategy=strategy,
-            block_size=epochs if block_size is None else block_size,
+            block_size=block_size,
             optimizer=optimizer,
         )
         pred = self._predict(dataset)

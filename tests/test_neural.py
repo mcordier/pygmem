@@ -117,3 +117,17 @@ def test_cuda_fit_unknown_labels_and_checkpoint():
     torch.testing.assert_close(
         model.predict(x[:1], {"subject": [7], "site": ["a"]}), model.predict(x[:1])
     )
+
+
+@pytest.mark.parametrize(
+    "kwargs", [{"epochs": 0}, {"block_size": 0}, {"strategy": "bad"}, {"lr_effects": -1}]
+)
+def test_invalid_training_options_preserve_fitted_effects(kwargs):
+    model = NeuralMixedModel(nn.Identity(), [RandomEffect("g")], nn.Identity())
+    x, y = torch.zeros(2, 1), torch.ones(2)
+    groups = {"g": [1, 2]}
+    model.fit(x, y, groups, epochs=1)
+    before = model.predict(x, groups)
+    with pytest.raises(ValueError):
+        model.fit(x, y, {"g": [3, 4]}, **kwargs)
+    torch.testing.assert_close(model.predict(x, groups), before)

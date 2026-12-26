@@ -2,6 +2,8 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from math import isfinite
+from numbers import Integral
 from typing import Literal
 
 import torch
@@ -67,6 +69,18 @@ def mean_loss(
     return 0.5 * F.mse_loss(link(scores), target)
 
 
+def validate_training(
+    epochs: int, block_size: int, strategy: Strategy, lr: float, lr_effects: float
+) -> None:
+    """Reject invalid settings before either estimator resets fitted parameters."""
+    if strategy not in ("joint", "alternating"):
+        raise ValueError("Expected strategy='joint' or 'alternating'")
+    if any(not isinstance(n, Integral) or n < 1 for n in (epochs, block_size)):
+        raise ValueError("Expected positive integers for epochs and block_size")
+    if any(not isfinite(rate) or rate < 0 for rate in (lr, lr_effects)):
+        raise ValueError("Expected finite nonnegative learning rates")
+
+
 def optimize(
     losses: Callable[[], Iterator[Tensor]],
     shared: list[nn.Parameter],
@@ -80,10 +94,6 @@ def optimize(
     optimizer: OptimizerFactory,
 ) -> None:
     """Run one pass per epoch jointly, or one per nonempty parameter block."""
-    if strategy not in ("joint", "alternating"):
-        raise ValueError("Expected strategy='joint' or 'alternating'")
-    if epochs < 1 or block_size < 1:
-        raise ValueError("Expected positive epochs and block_size")
     if not shared and not individual:
         raise ValueError("No trainable parameters")
     params = [{"params": shared, "lr": lr}, {"params": individual, "lr": lr_effects}]

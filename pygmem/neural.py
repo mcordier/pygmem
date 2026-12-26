@@ -19,6 +19,7 @@ from ._training import (
     optimize,
     response,
     validate_targets,
+    validate_training,
 )
 from .effects import RandomEffect, _apply_effect
 
@@ -189,6 +190,8 @@ class NeuralMixedModel(nn.Module):
         """
         if not len(x) or y.shape != (len(x),):
             raise ValueError("Provide nonempty targets of shape (rows,)")
+        lr_effects = lr if lr_effects is None else lr_effects
+        validate_training(epochs, block_size, strategy, lr, lr_effects)
         validate_targets(y, self.family)
         codes = self._codes(groups, x, fit=True)
 
@@ -201,7 +204,7 @@ class NeuralMixedModel(nn.Module):
             list(self.coefficients),
             epochs=epochs,
             lr=lr,
-            lr_effects=lr if lr_effects is None else lr_effects,
+            lr_effects=lr_effects,
             strategy=strategy,
             block_size=block_size,
             optimizer=optimizer,
