@@ -131,3 +131,12 @@ def test_invalid_training_options_preserve_fitted_effects(kwargs):
     with pytest.raises(ValueError):
         model.fit(x, y, {"g": [3, 4]}, **kwargs)
     torch.testing.assert_close(model.predict(x, groups), before)
+
+
+def test_population_loss_before_fit():
+    model = NeuralMixedModel(nn.Identity(), [RandomEffect("g")], nn.Identity())
+    x = torch.tensor([[2.0], [3.0]], requires_grad=True)
+    loss = model.loss(model(x), torch.ones(2))
+    assert loss.item() == 2.5
+    loss.backward()
+    torch.testing.assert_close(x.grad, x.detach() - 1)
