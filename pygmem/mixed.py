@@ -19,6 +19,17 @@ def _tensor(matrix) -> torch.Tensor:
     return values
 
 
+def _scaled(matrix, name: str):
+    design = _tensor(matrix)
+    scale = design.square().mean(0).sqrt()
+    if not len(scale) or (scale == 0).any():
+        raise ValueError(f"Expected nonempty full-rank {name} effects")
+    design = design / scale
+    if torch.linalg.matrix_rank(design) < design.size(1):
+        raise ValueError(f"Expected full-rank {name} effects")
+    return design, scale
+
+
 class MixedModel:
     """Gaussian maximum likelihood with one grouping factor and correlated coefficients.
 
@@ -52,29 +63,31 @@ class MixedModel:
         fixed, random = [
             dmatrix(term, data, NA_action="raise") for term in (self._fixed, self._random)
         ]
-        x, z, y = _tensor(fixed), _tensor(random), _tensor(data[self.target])
-        if not x.size(1) or not z.size(1) or torch.linalg.matrix_rank(x) < x.size(1):
-            raise ValueError("Expected nonempty designs and full-rank fixed effects")
-        if torch.linalg.matrix_rank(z) < z.size(1):
-            raise ValueError("Expected full-rank random effects")
+        x, sx = _scaled(fixed, "fixed")
+        z, sz = _scaled(random, "random")
+        y = _tensor(data[self.target])
         beta, noise, root, zz, zr, loglik = fit_gaussian(
             x, y, z, torch.from_numpy(codes), len(labels)
         )
         self._designs = (fixed.design_info, random.design_info)
+        self._scales = sx, sz
         self._root, self._zz, self._zr = root, zz, zr
         self._beta, self.groups_ = beta, labels
-        self.coef_ = pd.Series(beta.numpy().copy(), index=fixed.design_info.column_names)
-        self.covariance_ = (noise * root @ root.T).numpy()
+        self.coef_ = pd.Series((beta / sx).numpy(), index=fixed.design_info.column_names)
+        unscaled = root / sz[:, None]
+        self.covariance_ = (noise * unscaled @ unscaled.T).numpy()
         self.residual_variance_ = noise.item()
         self.log_likelihood_ = loglik
         self.random_effects_ = pd.DataFrame(
-            conditional(zz, zr, root).numpy(), index=labels, columns=random.design_info.column_names
+            (conditional(zz, zr, root) / sz).numpy(),
+            index=labels,
+            columns=random.design_info.column_names,
         )
         return self
 
     def _design(self, frame):
         matrices = build_design_matrices(self._designs, frame, NA_action="raise")
-        return tuple(_tensor(matrix) for matrix in matrices)
+        return tuple(_tensor(m) / s for m, s in zip(matrices, self._scales, strict=True))
 
     def predict(
         self, data: pd.DataFrame, *, history: pd.DataFrame | None = None, population: bool = False
