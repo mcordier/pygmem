@@ -41,6 +41,128 @@ the population mean. Provide extra labeled rows with ``history=...`` to
 adapt predictions without refitting. Training observations already count
 towards the history. Use ``population=True`` to ignore all group effects.
 
+Neural mixed models
+-------------------
+
+An encoder produces a feature vector ``h`` per observation. Each group can
+have an intercept ``b``, a full slope matrix ``B``, or both. Every factor sees
+the same ``h``. Here the decoder receives
+``W h + c + B_patient h + b_patient + b_site``.
+
+.. code-block:: python
+
+    import torch
+    from torch import nn
+    from pygmem import NeuralMixedModel, RandomEffect
+
+    torch.manual_seed(7)
+    x = torch.linspace(-1, 1, 80).reshape(-1, 1)
+    groups = {"patient": ["a", "b", "c", "d"] * 20, "site": [2, 2, 7, 7] * 20}
+    y = torch.poisson(torch.exp(x[:, 0]))
+    net = NeuralMixedModel(
+        encoder=nn.Sequential(nn.Linear(1, 8), nn.Tanh()),
+        projection=nn.Linear(8, 4),
+        effects=[
+            RandomEffect("patient", kind="affine", scale=0.4),
+            RandomEffect("site", kind="intercept"),
+        ],
+        decoder=nn.Linear(4, 1),
+        family="poisson",
+    )
+    net.fit(x, y, groups)
+    rates = net.predict(x, groups)
+
+Omit ``projection`` to keep the shared path equal to ``h``. The encoder must
+return a matrix of shape (rows, inputs). The optional ``dim`` checks the
+output width after projection. Use one-dimensional targets. Move the model
+and data to the same device and floating-point dtype before fitting.
+
+===========  ============  ==============================
+kind         Contribution  Parameters per label
+===========  ============  ==============================
+intercept    b             outputs
+slope        B h           outputs × inputs
+affine       B h + b       outputs × (inputs + 1)
+===========  ============  ==============================
+
+``intercept`` is the default. Each call to ``fit`` resets individual effects
+and reuses network weights. An unknown label contributes zero for that
+factor alone. Omit the group mapping at prediction to omit all effects.
+A nonlinear prediction with zero effects can differ from a marginal mean.
+A state dict restores weights and label mappings in the same architecture.
+
+For a custom PyTorch training loop, ``MixedLinear`` includes a shared linear
+map and one factor. Codes start at zero. Use -1 for an unseen group. The
+training loop controls the loss and any penalty on ``layer.coefficients``.
+
+.. code-block:: python
+
+    from pygmem import MixedLinear
+
+    layer = MixedLinear(8, 4, n_groups=2, kind="slope")
+    features = torch.randn(3, 8)
+    personalized = layer(features, torch.tensor([0, 1, -1]))
+    population = layer(features)
+
+Training and objectives
+~~~~~~~~~~~~~~~~~~~~~~~
+
+The neural estimator defaults to full-batch Adam. Joint updates use a
+single forward pass per epoch. Alternating updates train the shared
+parameters first, then recompute the loss with those updated weights
+before training the individual coefficients. Each block gets ``epochs``
+updates. Set ``block_size`` to the number of consecutive passes per block.
+
+.. code-block:: python
+
+    net.fit(
+        x, y, groups, strategy="alternating", block_size=5,
+        optimizer=torch.optim.SGD, lr=0.01, lr_effects=0.02,
+    )
+
+The optimizer factory must accept parameter groups and a learning rate
+and support ``step()`` without a closure. The default ``lr_effects`` equals
+``lr``. Running statistics in training-mode layers such as batch normalization
+are updated on each forward pass. Set frozen modules to evaluation mode
+before fitting.
+
+``forward`` returns raw scores. ``predict`` returns the conditional response
+mean. The three built-in objectives use the raw scores directly.
+
+===========  ================  ===========================================
+family       Mean given score  Loss per observation, up to constants
+===========  ================  ===========================================
+gaussian     score             Half squared error with unit variance
+poisson      exp(score)        exp(score) − target × score
+bernoulli    sigmoid(score)    Binary cross entropy with logits
+===========  ================  ===========================================
+
+Pass a custom criterion such as ``criterion=nn.L1Loss()`` to the constructor
+to replace the data loss. It takes predictions on the response scale and
+targets and returns a scalar **mean**. The family still controls the link
+and target validation.
+
+``net.loss(scores, y)`` multiplies the mean data loss by the row count,
+then adds half the squared norm of each group's coefficients divided by
+``scale**2``. The default scale is 1. This gives a fixed Gaussian penalty
+for the likelihood objectives. Use ``scale=None`` for free coefficients.
+With any penalized factor, the shared weights and biases also receive an
+L2 penalty of ``0.5 * shared_l2 * sum(p**2)``, with ``shared_l2=0.01`` by
+default. Otherwise the default is zero. This discourages shrinking the
+effects while inflating the decoder weights. It cannot guarantee a unique
+parameterization for arbitrary networks. Tune both strengths on validation
+data. For the original unpenalized objective set all scales to ``None``
+and ``shared_l2=0``. The neural estimator learns point estimates only.
+
+Gaussian panels
+~~~~~~~~~~~~~~~
+
+For Gaussian trajectories on a common time grid, ``GaussianPanel(q)`` provides
+a separate, exact marginal loss. Pass residuals of shape (groups, times)
+and a shared design of shape (times, q). Train the loss module's covariance
+parameters alongside the mean network. Its ``forecast`` method conditions
+on an observed prefix of each trajectory.
+
 Original GMEM API
 -----------------
 
@@ -62,3 +184,32 @@ The original examples use relative paths and write to ``model_dir`` by default.
 Run them from a separate directory containing a link to ``examples/data``.
 
 See the `project roadmap <ROADMAP.md>`_ for planned changes.
+
+Migration from 0.2
+------------------
+
+The default GMEM strategy updates both blocks jointly in shuffled batches
+of up to 100 observations. For the original order of updates, use
+``strategy="alternating"``. By default this runs ``epochs`` shared passes
+then ``epochs`` individual passes per ``max_iterations`` cycle. To switch
+after each pass set ``block_size=1``. The two learning rates remain
+``lr_f`` and ``lr_r``. All groups in a batch contribute gradients. The
+original implementation manually injected gradients and could ignore
+the supplied criterion. Exact training trajectories will differ.
+
+GMEM accepts the same family names, or the legacy ``theta`` callback.
+``torch.exp`` and ``torch.sigmoid`` select Poisson and Bernoulli losses.
+Other callbacks default to half squared error on the response scale.
+Use ``predict`` on a separate validation set. Validation arguments that
+were previously ignored raise an error.
+
+The neural GMEM now uses the supplied Z features. Equal-width X and Z
+use the same encoder. For different widths Z goes directly to the
+individual transformation. Pass the same columns for X and Z to reproduce
+the original latent input. The shared layer emits one value per decoder
+input. Complete checkpoints with a broadcast shared value are expanded
+on load.
+
+Old nonlinear checkpoints omitted encoder and decoder weights. They cannot
+restore the learned function and must be retrained. Loading now reports
+missing keys. New checkpoints include these layers.

@@ -21,7 +21,7 @@ jobs:
       - run: uv sync --locked --no-install-project
       - run: .venv/bin/ruff check pygmem tests
       - run: .venv/bin/ruff format --check pygmem tests
-      - run: .venv/bin/ty check pygmem/_gaussian.py pygmem/mixed.py
+      - run: .venv/bin/ty check pygmem
       - run: uv build --wheel
       - run: uv pip install --no-deps dist/*.whl && uv pip check
       - name: Test the installed wheel outside the checkout
