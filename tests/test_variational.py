@@ -235,3 +235,12 @@ def test_variational_cuda_to_cpu_checkpoint():
     pred = restored.predictive(x, groups)
     torch.testing.assert_close(pred.mean, ref.mean.cpu())
     torch.testing.assert_close(pred.variance, ref.variance.cpu())
+
+
+def test_poisson_gradient_survives_underflow_of_rate():
+    model = NeuralMixedModel(
+        nn.Identity(), [RandomEffect("id")], nn.Identity(), Poisson(), estimation="variational"
+    )
+    x = torch.full((2, 1), -200.0)
+    model.fit(x, torch.ones(2), {"id": [0, 0]}, epochs=1, lr=0.1, optimizer=torch.optim.SGD)
+    assert model.posterior("id", 0).mean.item() == pytest.approx(0.1)

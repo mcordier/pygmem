@@ -25,7 +25,7 @@ from ._training import (
 )
 from ._variational import MeanField, linear_variance
 from .effects import RandomEffect, _apply_effect
-from .families import Family, Gaussian, _family
+from .families import Family, Gaussian, _family, _log_prob
 from .prediction import Predictive
 
 type Groups = Mapping[str, Sequence[str | int] | np.ndarray | pd.Series | Tensor]
@@ -278,7 +278,7 @@ class NeuralMixedModel(nn.Module):
 
             def draw_loss():
                 scores = self._decode(h, codes, [w.rsample() for w in weights])
-                return -self.observation.distribution(scores).log_prob(y.to(scores)).sum()
+                return -_log_prob(self.observation, scores, y).sum()
 
             nll = torch.stack([draw_loss() for _ in range(n_samples)]).mean()
         return self._regularize(nll + kl)

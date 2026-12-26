@@ -75,3 +75,11 @@ def _family(value: str | Family) -> Family:
             return Bernoulli()
         case _:
             raise ValueError(f"Unknown family: {value}")
+
+
+def _log_prob(family: Family, scores: Tensor, y: Tensor) -> Tensor:
+    """Keep the Poisson log rate even when exp(score) underflows to zero."""
+    y = y.to(scores)
+    if isinstance(family, Poisson):
+        return y * scores - scores.exp() - torch.lgamma(y + 1)
+    return family.distribution(scores).log_prob(y)
