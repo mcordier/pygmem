@@ -26,8 +26,14 @@ from ._training import (
 from ._variational import MeanField, linear_variance
 from .effects import RandomEffect, _apply_effect
 from .families import Family, Gaussian, _family
+from .prediction import Predictive
 
 type Groups = Mapping[str, Sequence[str | int] | np.ndarray | pd.Series | Tensor]
+
+
+def _check_samples(n: int) -> None:
+    if isinstance(n, bool) or not isinstance(n, Integral) or n < 1:
+        raise ValueError("Expected a positive integer for n_samples")
 
 
 def _labels(values, n: int) -> pd.Index:
@@ -151,10 +157,13 @@ class NeuralMixedModel(nn.Module):
             )
         self._labels, self._widths = labels, widths
 
-    def _codes(self, groups: Groups, x: Tensor, *, fit: bool = False) -> list[Tensor]:
+    def _group_labels(self, groups: Groups, n: int) -> dict[str, pd.Index]:
         if set(groups) != {e.name for e in self.effects}:
             raise ValueError("Provide labels for each declared effect")
-        labels = {key: _labels(value, len(x)) for key, value in groups.items()}
+        return {key: _labels(value, n) for key, value in groups.items()}
+
+    def _codes(self, groups: Groups, x: Tensor, *, fit: bool = False) -> list[Tensor]:
+        labels = self._group_labels(groups, len(x))
         if fit and self.effects:
             with evaluating(self), torch.no_grad():
                 h = self._encode(x[:1])
@@ -299,8 +308,7 @@ class NeuralMixedModel(nn.Module):
             raise ValueError("Provide nonempty targets of shape (rows,)")
         lr_effects = lr if lr_effects is None else lr_effects
         validate_training(epochs, block_size, strategy, lr, lr_effects)
-        if not isinstance(n_samples, Integral) or n_samples < 1:
-            raise ValueError("Expected a positive integer for n_samples")
+        _check_samples(n_samples)
         if self.estimation == "point" and n_samples != 1:
             raise ValueError("Multiple samples require variational estimation")
         validate_targets(y, self.family)
@@ -335,3 +343,39 @@ class NeuralMixedModel(nn.Module):
         """Predict at fitted coefficients or posterior means. Unknown effects are zero."""
         with evaluating(self):
             return response(self(x, groups), LINKS[self.family])
+
+    @torch.inference_mode()
+    def predictive(self, x: Tensor, groups: Groups, *, n_samples: int = 500) -> Predictive:
+        """Integrate over posteriors for known labels and priors for new ones.
+
+        Repeated labels share a draw, including unseen labels. Gaussian observations
+        with an affine decoder use analytic moments. Other intervals use empirical
+        quantiles of simulated observations, including response noise.
+        """
+        _check_samples(n_samples)
+        if not self._fields:
+            raise RuntimeError("Fit a variational model first")
+        labels = self._group_labels(groups, len(x))
+        codes, weights = [], []
+        for e, field, means in zip(self.effects, self._fields, self.coefficients, strict=True):
+            rows, unique = labels[e.name].factorize()
+            idx = self._labels[e.name].get_indexer(unique)
+            codes.append(torch.as_tensor(rows, device=means.device))
+            weights.append(field.select(means, torch.as_tensor(idx, device=means.device)))
+
+        with evaluating(self):
+            h = self._encode(x)
+            if self._linear_gaussian:
+                mean = self._decode(h, codes, [w.mean for w in weights])
+                var = linear_variance(self.decoder, h, codes, weights)
+                noise = self.observation.distribution(mean).variance
+                return Predictive(mean, var, noise)
+
+            scores = torch.stack(
+                [self._decode(h, codes, [w.sample() for w in weights]) for _ in range(n_samples)]
+            )
+            obs = self.observation.distribution(scores)
+            if not torch.isfinite(obs.mean).all():
+                raise FloatingPointError("Non-finite predictive mean")
+            var, mean = torch.var_mean(obs.mean, dim=0, correction=0)
+            return Predictive(mean, var, obs.variance.mean(0), obs.sample())

@@ -3,6 +3,7 @@ from .families import Bernoulli, Gaussian, Poisson
 from .mixed import MixedModel
 from .neural import NeuralMixedModel
 from .panel import GaussianPanel
+from .prediction import Predictive
 
 __all__ = [
     "Bernoulli",
@@ -13,6 +14,7 @@ __all__ = [
     "NeuralMixedModel",
     "NormalPrior",
     "Poisson",
+    "Predictive",
     "RandomEffect",
 ]
 

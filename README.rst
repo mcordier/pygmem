@@ -201,6 +201,26 @@ put the prior and noise scales in the shared block and the posterior parameters
 in the individual block. Optional network L2 defaults to zero in this mode.
 Custom criteria, unpenalized effects and ``loss(scores, y)`` require point estimation.
 
+``predict`` evaluates the network at posterior mean coefficients. It stays
+deterministic and gives zero effects to unseen labels. Use ``predictive`` for
+a mean on the response scale integrated over effects, including the population
+law for each unseen label. Repeated rows of a label share one draw per sample.
+
+.. code-block:: python
+
+    future = torch.zeros(2, 1)
+    groups = {"rat": ["A", "new"]}
+    prediction = model.predictive(future, groups, n_samples=500)
+    print(prediction.mean, prediction.effect_variance, prediction.noise_variance)
+    lower, upper = prediction.interval(0.95)
+
+``prediction.variance`` adds the variance of conditional means to the average
+conditional observation variance. Intervals are pointwise for future responses,
+conditional on the estimated shared parameters. The linear Gaussian case has
+exact moments and quantiles under the fitted posterior. Other cases use
+Monte Carlo moments and empirical quantiles of simulated responses.
+Mean-field estimates can be overconfident when coefficients are correlated.
+
 Gaussian panels
 ~~~~~~~~~~~~~~~
 

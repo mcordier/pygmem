@@ -30,6 +30,13 @@ class MeanField(nn.Module):
     def posterior(self, means: Tensor) -> Normal:
         return Normal(means, self.log_std.exp())
 
+    def select(self, means: Tensor, indices: Tensor) -> Normal:
+        """Use a separate prior draw for every distinct unseen label (index -1)."""
+        known = (indices >= 0).view(-1, *([1] * (means.ndim - 1)))
+        loc = torch.where(known, means[indices], 0.0)
+        log_std = torch.where(known, self.log_std[indices], self.log_prior)
+        return Normal(loc, log_std.exp())
+
     def kl(self, means: Tensor) -> Tensor:
         """Sum over labels and coefficients, including the scale normalization."""
         log_ratio = 2 * (self.log_std - self.log_prior)
