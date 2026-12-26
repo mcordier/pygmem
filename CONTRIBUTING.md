@@ -38,8 +38,8 @@ With uv installed, run these from the project root.
 
 ```sh
 uv sync --locked --python 3.13
-uv run ruff check pygmem tests
-uv run ruff format --check pygmem tests
+uv run ruff check pygmem tests notebooks
+uv run ruff format --check pygmem tests notebooks
 uv run pytest -q
 uv build --wheel
 ```

@@ -1,16 +1,18 @@
 PyGmem
 ======
 
-PyGmem fits shared and group-specific predictors with PyTorch. The original
-``GMEM`` estimator learns one set of coefficients per group. It does not
-estimate a population covariance.
+PyGmem fits shared and group-specific predictors with PyTorch. Use
+``MixedModel`` for Gaussian formulas, ``NeuralMixedModel`` for crossed latent
+effects and ``GaussianPanel`` for trajectories on a common time grid.
+See the `changelog <https://github.com/mcordier/pygmem/blob/master/CHANGELOG.md>`_
+for the 0.3.0 release and migration notes.
 
 Installation
 ------------
 
-Use Python 3.12 or newer. From the repository root, install with
+Use Python 3.12+ and PyTorch 2.6+. From the repository root, install with
 ``python -m pip install .`` or run ``uv sync --locked`` for development.
-See `CONTRIBUTING.md <CONTRIBUTING.md>`_ for local checks.
+See `CONTRIBUTING.md <https://github.com/mcordier/pygmem/blob/master/CONTRIBUTING.md>`_ for local checks.
 
 Gaussian mixed models
 ---------------------
@@ -97,6 +99,7 @@ training loop controls the loss and any penalty on ``layer.coefficients``.
 
 .. code-block:: python
 
+    import torch
     from pygmem import MixedLinear
 
     layer = MixedLinear(8, 4, n_groups=2, kind="slope")
@@ -163,6 +166,18 @@ and a shared design of shape (times, q). Train the loss module's covariance
 parameters alongside the mean network. Its ``forecast`` method conditions
 on an observed prefix of each trajectory.
 
+.. code-block:: python
+
+    import torch
+    from pygmem import GaussianPanel
+
+    panel = GaussianPanel(q=1)
+    z = torch.ones(3, 1)
+    mean = torch.zeros(2, 3)
+    observations = torch.tensor([[2.0, 3.0, 4.0], [1.0, 1.5, 2.0]])
+    loss = panel(observations - mean, z)
+    future = panel.forecast(mean, observations[:, :2], z)
+
 Original GMEM API
 -----------------
 
@@ -183,7 +198,7 @@ identify the same groups at training and prediction time.
 The original examples use relative paths and write to ``model_dir`` by default.
 Run them from a separate directory containing a link to ``examples/data``.
 
-See the `project roadmap <ROADMAP.md>`_ for planned changes.
+See the `reproducible experiments <https://github.com/mcordier/pygmem/blob/master/notebooks/README.md>`_ for synthetic and longitudinal comparisons.
 
 Migration from 0.2
 ------------------
