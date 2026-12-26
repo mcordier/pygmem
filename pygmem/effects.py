@@ -1,30 +1,47 @@
 """Group-specific transformations of a common representation."""
 
 from dataclasses import dataclass
-from math import isfinite
 from typing import Literal
 
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
+from .families import Scale, _check_scale
+
 type Kind = Literal["intercept", "slope", "affine"]
 
 
 @dataclass(frozen=True)
+class NormalPrior:
+    """Learn one population scale per factor or per coefficient."""
+
+    covariance: Literal["isotropic", "diagonal"] = "isotropic"
+
+    def __post_init__(self):
+        if self.covariance not in ("isotropic", "diagonal"):
+            raise ValueError("Expected isotropic or diagonal covariance")
+
+
+@dataclass(frozen=True)
 class RandomEffect:
-    """Group factor, optional output width and fixed penalty scale (None disables it)."""
+    """Group transformation with a fixed scale, a learned prior or no penalty."""
 
     name: str
     dim: int | None = None
-    scale: float | None = 1.0
+    scale: Scale | None | Literal["default"] = "default"
     kind: Kind = "intercept"
+    prior: NormalPrior | None = None
 
     def __post_init__(self):
         if not self.name or (self.dim is not None and self.dim < 1):
             raise ValueError("Provide a group name and positive dimension")
-        if self.scale is not None and (not isfinite(self.scale) or self.scale <= 0):
-            raise ValueError("Expected a finite positive scale or None")
+        if self.scale == "default":
+            object.__setattr__(self, "scale", 1.0 if self.prior is None else "learned")
+        elif self.prior is not None:
+            raise ValueError("Specify either prior or scale")
+        elif self.scale is not None:
+            _check_scale(self.scale)
         if self.kind not in {"intercept", "slope", "affine"}:
             raise ValueError(f"Unknown effect kind: {self.kind}")
 

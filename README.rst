@@ -155,7 +155,71 @@ default. Otherwise the default is zero. This discourages shrinking the
 effects while inflating the decoder weights. It cannot guarantee a unique
 parameterization for arbitrary networks. Tune both strengths on validation
 data. For the original unpenalized objective set all scales to ``None``
-and ``shared_l2=0``. The neural estimator learns point estimates only.
+and ``shared_l2=0``. This point estimator remains the default.
+
+Variational random effects (0.4 development)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Set ``estimation="variational"`` to learn one diagonal Gaussian per label.
+Here we fit a scalar offset on top of a known predictor and estimate both
+the population and residual standard deviations.
+
+.. code-block:: python
+
+    import torch
+    from torch import nn
+    from pygmem import Gaussian, NeuralMixedModel, RandomEffect
+
+    x = torch.zeros(6, 1)
+    y = torch.tensor([0.9, 1.0, 1.1, -0.9, -1.0, -1.1])
+    ids = {"rat": ["A"] * 3 + ["B"] * 3}
+    model = NeuralMixedModel(
+        encoder=nn.Identity(),
+        effects=[RandomEffect("rat", scale="learned")],
+        decoder=nn.Identity(),
+        family=Gaussian(scale="learned"),
+        estimation="variational",
+    )
+    model.fit(x, y, ids, epochs=500, lr=0.03)
+    print(model.prior("rat").stddev, model.observation.scale)
+    print(model.posterior("rat", "A").mean, model.posterior("rat", "A").stddev)
+
+A numeric effect scale stays fixed (default 1). ``scale="learned"`` learns one
+population standard deviation per factor. Use ``prior=NormalPrior(covariance="diagonal")``
+instead for one per coefficient. Import ``NormalPrior``, ``Poisson`` and
+``Bernoulli`` from ``pygmem``. The three family names still work. The Gaussian
+noise scale defaults to 1. The posterior always has separate standard deviations
+per label and coefficient. Both accessors return PyTorch Normal distributions
+with the coefficient shape, including a final bias column for affine effects.
+
+The objective sums expected negative log likelihood over rows and adds one
+Gaussian KL divergence per label and factor. Gaussian observations with a
+plain ``nn.Linear`` or ``nn.Identity`` decoder have an exact expectation for
+any encoder. Other decoders and families use reparameterized draws shared by
+all rows of each label (``fit(n_samples=1)`` by default). Alternating updates
+put the prior and noise scales in the shared block and the posterior parameters
+in the individual block. Optional network L2 defaults to zero in this mode.
+Custom criteria, unpenalized effects and ``loss(scores, y)`` require point estimation.
+
+``predict`` evaluates the network at posterior mean coefficients. It stays
+deterministic and gives zero effects to unseen labels. Use ``predictive`` for
+a mean on the response scale integrated over effects, including the population
+law for each unseen label. Repeated rows of a label share one draw per sample.
+
+.. code-block:: python
+
+    future = torch.zeros(2, 1)
+    groups = {"rat": ["A", "new"]}
+    prediction = model.predictive(future, groups, n_samples=500)
+    print(prediction.mean, prediction.effect_variance, prediction.noise_variance)
+    lower, upper = prediction.interval(0.95)
+
+``prediction.variance`` adds the variance of conditional means to the average
+conditional observation variance. Intervals are pointwise for future responses,
+conditional on the estimated shared parameters. The linear Gaussian case has
+exact moments and quantiles under the fitted posterior. Other cases use
+Monte Carlo moments and empirical quantiles of simulated responses.
+Mean-field estimates can be overconfident when coefficients are correlated.
 
 Gaussian panels
 ~~~~~~~~~~~~~~~

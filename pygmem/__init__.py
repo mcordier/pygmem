@@ -1,8 +1,21 @@
-from .effects import MixedLinear, RandomEffect
+from .effects import MixedLinear, NormalPrior, RandomEffect
+from .families import Bernoulli, Gaussian, Poisson
 from .mixed import MixedModel
 from .neural import NeuralMixedModel
 from .panel import GaussianPanel
+from .prediction import Predictive
 
-__all__ = ["GaussianPanel", "MixedLinear", "MixedModel", "NeuralMixedModel", "RandomEffect"]
+__all__ = [
+    "Bernoulli",
+    "Gaussian",
+    "GaussianPanel",
+    "MixedLinear",
+    "MixedModel",
+    "NeuralMixedModel",
+    "NormalPrior",
+    "Poisson",
+    "Predictive",
+    "RandomEffect",
+]
 
-__version__ = "0.3.0"
+__version__ = "0.4.0.dev0"
