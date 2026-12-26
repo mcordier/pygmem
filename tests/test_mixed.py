@@ -76,3 +76,33 @@ def test_degenerate_designs(sample):
         MixedModel("y ~ 1 + (0 + z | id)").fit(sample.assign(z=0))
     with pytest.raises(ValueError, match="residual"):
         MixedModel("y ~ x + (1 | id)").fit(sample.assign(y=1 + 3 * sample.x))
+
+
+@pytest.mark.parametrize("scale", [1e-5, 1e5])
+def test_slope_units_preserve_predictions_and_history(sample, scale):
+    reference = MixedModel("y ~ x + (1 + x | id)").fit(sample)
+    changed = sample.assign(x=sample.x * scale)
+    model = MixedModel("y ~ x + (1 + x | id)").fit(changed)
+    np.testing.assert_allclose(model.coef_ * [1, scale], reference.coef_, atol=1e-6)
+    units = np.diag([1, scale])
+    np.testing.assert_allclose(units @ model.covariance_ @ units, reference.covariance_, atol=1e-6)
+    np.testing.assert_allclose(model.random_effects_ @ units, reference.random_effects_, atol=1e-6)
+    np.testing.assert_allclose(model.predict(changed), reference.predict(sample), atol=1e-6)
+    test = sample.head(2).assign(id="new")
+    new = changed.head(2).assign(id="new")
+    np.testing.assert_allclose(
+        model.predict(new, history=new.head(1)),
+        reference.predict(test, history=test.head(1)),
+        atol=1e-6,
+    )
+
+
+def test_full_rank_columns_can_still_alias_variances():
+    # Two distinct design rows for three unknown entries in the covariance.
+    data = pd.DataFrame(
+        {"id": np.arange(80) // 4, "x": np.arange(80) // 4 % 2, "y": np.arange(80) % 7}
+    )
+    with pytest.raises(ValueError, match="identifiable"):
+        MixedModel("y ~ x + (1 + x | id)").fit(data)
+    # A third distinct row makes the three quadratic coefficients identifiable.
+    MixedModel("y ~ x + (1 + x | id)").fit(data.assign(x=data.id % 3))
