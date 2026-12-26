@@ -49,3 +49,36 @@ def test_fit_and_predict():
     model.fit(data, [0], [0], groups, 1, epochs=2, save_model=False)
     after = model.predict(data, [0], [0], groups)
     assert np.isfinite(after).all() and not np.allclose(before, after)
+
+
+def test_neural_checkpoint_round_trip(tmp_path):
+    def make():
+        return GMEM(1, 1, 2, enc_in=[1, 4], enc_out=[4, 5, 3, 1])
+
+    data = np.arange(16).reshape(8, 2)
+    args = data, [0], [0], np.arange(8) % 2
+    model = make().fit(*args, 1, epochs=2, save_model=False)
+    model.save(tmp_path)
+    restored = make()
+    restored.load(tmp_path)
+    np.testing.assert_array_equal(model.predict(*args), restored.predict(*args))
+    state = {k: v for k, v in model.model.state_dict().items() if not k.startswith("fc")}
+    torch.save(state, model.get_model_path(tmp_path))
+    with pytest.raises(RuntimeError, match="fc_in"):
+        restored.load(tmp_path)
+
+
+def test_custom_loss_drives_updates():
+    model = GMEM(1, 1, 2, criterion=lambda pred, y: (pred * 0).sum())
+    args = np.arange(16).reshape(8, 2), [0], [0], np.arange(8) % 2
+    before = model.predict(*args)
+    model.fit(*args, 1, epochs=2, save_model=False)
+    np.testing.assert_array_equal(before, model.predict(*args))
+
+
+def test_mixed_batch_routes_gradients_by_row():
+    model = GMEM(1, 1, 2).model
+    x = torch.tensor([[2.0], [3.0], [5.0]])
+    model(x, x, torch.tensor([1, 0, 1])).sum().backward()
+    assert model.linears["0"].weight.grad.item() == 3
+    assert model.linears["1"].weight.grad.item() == 7

@@ -1,3 +1,5 @@
+from itertools import pairwise
+
 import torch
 from torch.nn import functional as F
 
@@ -44,6 +46,18 @@ class LinearRandomEffects(torch.nn.Module):
         return rand_effect
 
 
+def _by_group(layers, features, ids):
+    """Apply one legacy layer per distinct group while preserving row order."""
+    if isinstance(ids, str):
+        return layers[ids](features)
+    width = layers["0"].out_features
+    out = features.new_empty(len(ids), width)
+    for group in ids.unique().tolist():
+        mask = ids == group
+        out[mask] = layers[str(group)](features[mask])
+    return out
+
+
 class LinearMixedEffects_fast(torch.nn.Module):
     """
     Linear Mixed Effect Model, but suited for coordinated gradient descent.
@@ -61,7 +75,6 @@ class LinearMixedEffects_fast(torch.nn.Module):
     def __init__(self, n_X, n_Z, n_group, n_y=1):
         super().__init__()
         self.linear_f = LinearRegression(n_X)
-        print(n_Z, n_y, n_group)
         values = [torch.nn.Linear(n_Z, n_y) for i in range(n_group)]
         for val in values:
             torch.nn.init.normal_(val.weight, std=1e-7)
@@ -71,7 +84,7 @@ class LinearMixedEffects_fast(torch.nn.Module):
 
     def forward(self, x, z, idx):
         fixed_effect = self.linear_f(x)
-        rand_effect = self.linears[idx](z)  # .view((1, -1))
+        rand_effect = _by_group(self.linears, z, idx)
         return fixed_effect + rand_effect
 
 
@@ -103,7 +116,7 @@ class BlockNet(torch.nn.Module):
         x = F.relu(self.fc2(x))
         x = self.fc3(x)
         fixed_effect = self.linear_f(x)
-        rand_effect = self.linears[idx](x)  # .view((1, -1))
+        rand_effect = _by_group(self.linears, x, idx)
         return fixed_effect + rand_effect
 
 
@@ -123,29 +136,23 @@ class MemeNet(torch.nn.Module):
 
     def __init__(self, n_X, n_Z, n_group, enc_in=(1, 4), enc_out=(4, 30, 1)):
         super().__init__()
-        # self.fc1 = torch.nn.Linear(n_X, n_X)
-
-        self.fc_in = [torch.nn.Linear(enc_in[i], enc_in[i + 1]) for i in range(len(enc_in) - 1)]
+        if len(enc_in) < 2 or len(enc_out) < 2 or enc_in[0] != n_X or enc_out[-1] != 1:
+            raise ValueError("Expected encoder and decoder widths with scalar output")
+        self.fc_in = torch.nn.ModuleList(torch.nn.Linear(a, b) for a, b in pairwise(enc_in))
         self.linear_mixed_effects = LinearMixedEffects_fast(
             enc_in[-1], enc_in[-1], n_group, n_y=enc_out[0]
         )
-        self.fc_out = [torch.nn.Linear(enc_out[i], enc_out[i + 1]) for i in range(len(enc_out) - 1)]
+        self.fc_out = torch.nn.ModuleList(torch.nn.Linear(a, b) for a, b in pairwise(enc_out))
         self.linear_f = self.linear_mixed_effects.linear_f
         self.linears = self.linear_mixed_effects.linears
 
     def forward(self, x, z, idx):
-
-        for fci in self.fc_in:
-            x = F.tanh(fci(x))
-
-        x = self.linear_f(x) + self.linears[idx](x)
-        for i, fci in enumerate(self.fc_out):
-            if i == len(self.fc_in):
-                x = fci(x)
-            else:
-                x = F.tanh(fci(x))
-
-        return x
+        for layer in self.fc_in:
+            x = torch.tanh(layer(x))
+        x = self.linear_mixed_effects(x, x, idx)
+        for layer in self.fc_out[:-1]:
+            x = torch.tanh(layer(x))
+        return self.fc_out[-1](x)
 
 
 class MatrixFactorization(torch.nn.Module):
