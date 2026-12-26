@@ -1,7 +1,7 @@
-import torch
-import pandas as pd
 import numpy as np
-from torch.utils.data import Dataset, DataLoader, Sampler
+import pandas as pd
+import torch
+from torch.utils.data import DataLoader, Dataset, Sampler
 from tqdm import tqdm
 
 
@@ -57,41 +57,38 @@ class Dataset_simulated(Dataset):
 
         nl_fun : function
     """
-    def __init__(
-            self, n_features, X, Z, group_ids,
-            n_samples=100, transform=None, nl_fun=None):
-        """
-        """
+
+    def __init__(self, n_features, X, Z, group_ids, n_samples=100, transform=None, nl_fun=None):
         self.grp_unique_ids = np.unique(group_ids)
         self.data = np.random.normal(-0.5, 0.2, size=(n_samples, n_features))
         self.x = self.data[:, X]
         self.z = self.data[:, Z]  # decide poisson theta values
-        self.linear_f = np.random.randint(0, 1, size=len(X))-3
-        self.linear_m = np.random.random(
-            size=(len(Z), len(self.grp_unique_ids)))*2-1
-        self.y = np.zeros((n_samples))
-        self.y_hat = np.zeros((n_samples))
+        self.linear_f = np.random.randint(0, 1, size=len(X)) - 3
+        self.linear_m = np.random.random(size=(len(Z), len(self.grp_unique_ids))) * 2 - 1
+        self.y = np.zeros(n_samples)
+        self.y_hat = np.zeros(n_samples)
 
         for i in self.grp_unique_ids:
             if nl_fun is not None:
                 self.y[np.where(group_ids == i)] = nl_fun(
-                    self.x[np.where(group_ids == i), :][0].dot(
-                        self.linear_f) + 1)
+                    self.x[np.where(group_ids == i), :][0].dot(self.linear_f) + 1
+                )
                 self.y[np.where(group_ids == i)] += nl_fun(
-                    self.z[np.where(group_ids == i)][0].dot(
-                        self.linear_m[:, i]))
+                    self.z[np.where(group_ids == i)][0].dot(self.linear_m[:, i])
+                )
             else:
-                self.y[np.where(group_ids == i)] = self.x[np.where(
-                    group_ids == i), :][0].dot(self.linear_f) + 1
-                self.y[np.where(
-                    group_ids == i)] += self.z[np.where(
-                        group_ids == i)][0].dot(self.linear_m[:, i])
-            self.y_hat[np.where(group_ids == i)] = np.exp(
-                np.cos(self.y[np.where(group_ids == i)]))
+                self.y[np.where(group_ids == i)] = (
+                    self.x[np.where(group_ids == i), :][0].dot(self.linear_f) + 1
+                )
+                self.y[np.where(group_ids == i)] += self.z[np.where(group_ids == i)][0].dot(
+                    self.linear_m[:, i]
+                )
+            self.y_hat[np.where(group_ids == i)] = np.exp(np.cos(self.y[np.where(group_ids == i)]))
             self.y[np.where(group_ids == i)] = np.random.poisson(
-                self.y_hat[np.where(group_ids == i)])
+                self.y_hat[np.where(group_ids == i)]
+            )
 
-        self.y = torch.tensor(self.y,  dtype=torch.float32).unsqueeze(-1)
+        self.y = torch.tensor(self.y, dtype=torch.float32).unsqueeze(-1)
         self.x = torch.tensor(self.x, dtype=torch.float32)
         self.z = torch.tensor(self.z, dtype=torch.float32)
         self.group_ids = torch.tensor(group_ids, dtype=torch.long)
@@ -101,8 +98,12 @@ class Dataset_simulated(Dataset):
         return len(self.data)
 
     def __getitem__(self, idx):
-        sample = {'x': self.x[idx], 'y': self.y[idx],
-                  'z': self.z[idx], 'group_ids': self.group_ids[idx]}
+        sample = {
+            "x": self.x[idx],
+            "y": self.y[idx],
+            "z": self.z[idx],
+            "group_ids": self.group_ids[idx],
+        }
 
         if self.transform:
             sample = self.transform(sample)
@@ -111,10 +112,10 @@ class Dataset_simulated(Dataset):
 
 
 class BatchGroupSampler(Sampler):
-    '''
+    """
     Pytorch Sampler which create batches with the same userId
     (same index OID/OR/DEST). Do not use this one, because it is
-    slower.'''
+    slower."""
 
     def __init__(self, group_index, grp_unique_ids):
         self.group_index = group_index
@@ -124,14 +125,14 @@ class BatchGroupSampler(Sampler):
         random_sampling = np.random.permutation(self.grp_unique_ids)
         batch = []
         for k in random_sampling:
-            batch = list(np.where(self.group_index == k))[0]
+            batch = np.flatnonzero(self.group_index == k)
             yield batch
 
 
 class BatchGroupSampler_fast(Sampler):
-    '''
+    """
     Pytorch Sampler which create batches with the same userId
-    (same index OID/OR/DEST). Use this one because it is faster.'''
+    (same index OID/OR/DEST). Use this one because it is faster."""
 
     def __init__(self, group_index, grp_unique_ids):
         self.group_index = group_index
@@ -145,11 +146,11 @@ class BatchGroupSampler_fast(Sampler):
             yield batch
 
     def __len__(self):
-        return(int(len(self.grp_unique_ids)))
+        return len(self.grp_unique_ids)
 
 
 def generate_dataloader_indexed(dataset):
-    '''
+    """
     Generate a compatible fast pytorch dataloader from a pytorch
     popularity_dataset. The sampler constructs batches with same userIds
     (same rows, same OID/OR/DEST)
@@ -162,17 +163,17 @@ def generate_dataloader_indexed(dataset):
     ----------
     dataloader_idx : Dataloader
         Dataloader for random effects with indexing in the right order
-    '''
+    """
 
     # Train loaders by batch of same iDs
     group_ids = dataset.group_ids.numpy()
     grp_unique_ids = dataset.grp_unique_ids
 
     # Create a list of the index (userId) of each value for the sampler
-    group_index = np.empty((grp_unique_ids.max()+1,), dtype=object)
+    group_index = np.empty((grp_unique_ids.max() + 1,), dtype=object)
     # list of list of indexes per Ids_unique
-    for (i, user) in enumerate(tqdm(group_ids)):
-        if group_index[user] == None:
+    for i, user in enumerate(tqdm(group_ids)):
+        if group_index[user] is None:
             group_index[user] = [i]
         else:
             group_index[user].append(i)
@@ -180,6 +181,5 @@ def generate_dataloader_indexed(dataset):
     # Sampler Creation
     sampler = BatchGroupSampler_fast(group_index, grp_unique_ids)
     # sampler = BatchGroupSampler(userIds_list, userIds_uniques)
-    dataloader_idx = DataLoader(dataset, batch_sampler=sampler,
-                                num_workers=0)
-    return(dataloader_idx)
+    dataloader_idx = DataLoader(dataset, batch_sampler=sampler, num_workers=0)
+    return dataloader_idx
