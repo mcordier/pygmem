@@ -197,3 +197,108 @@ def calibration(effects):
         ax.set(xlabel="Simulated", ylabel="Estimated")
         ax.legend(frameon=False, fontsize=9)
     return fig
+
+
+def uncertainty_panels(curves, ids, cutoff, *, real=False):
+    """Show the two uncertainty sources in response units for four subjects."""
+    fig, axes = plt.subplots(2, 2, figsize=(12, 7.5), sharex=True, sharey=not real)
+    fig.subplots_adjust(left=0.07, right=0.99, bottom=0.10, top=0.80, hspace=0.38, wspace=0.13)
+    title = "RatWeight  /  forecasts after week 8" if real else "How much does one history tell us?"
+    fig.suptitle(title, x=0.07, y=0.98, ha="left", fontsize=18, weight="bold", color=INK)
+    for ax, label in zip(axes.flat, ids, strict=True):
+        df = curves.loc[curves.id == label].sort_values("visit")
+        n = df.known.sum()
+        history = f"{n} observed" if n else "unseen"
+        prefix = f"Rat {label}" if real else f"Subject {label:03d}"
+        _style(ax, f"{prefix}   /   {history}")
+        x, y = df.visit, df.pred
+        ax.axvline(cutoff + 0.5, color=MUTED, lw=1, ls=":")
+        ax.fill_between(x, df.low, df.high, color="#e1e9fa", label="95% observation interval")
+        ax.fill_between(x, y - df.sd, y + df.sd, color="#8ad6cb", label="±1 SD from effects")
+        ax.plot(
+            x,
+            df.reference,
+            color="#785496",
+            lw=1.6,
+            ls="--",
+            label="Zero effects" if real else "True curve",
+        )
+        ax.plot(x, y, color=TEAL, lw=2.2, label="Predictive mean")
+        for mask, color, name in [(df.known, INK, "Observed"), (x > cutoff, ORANGE, "Held out")]:
+            ax.scatter(
+                x[mask],
+                df.y[mask],
+                s=28,
+                color=color,
+                edgecolor="white",
+                lw=0.7,
+                zorder=5,
+                label=name,
+            )
+        ax.set_xlim(0.6, x.max() + 0.4)
+        ax.set_xticks([1, 4, 8, 10, 12, 14] if real else [1, 5, 10, 15, 20, 24, 28])
+    for ax in axes[1]:
+        ax.set_xlabel("Week" if real else "Visit", color=MUTED)
+    for ax in axes[:, 0]:
+        ax.set_ylabel("Weight (g)" if real else "Response", color=MUTED)
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="upper left",
+        bbox_to_anchor=(0.06, 0.93),
+        frameon=False,
+        ncol=6,
+        fontsize=9,
+        columnspacing=1.3,
+        labelcolor=INK,
+    )
+    return fig
+
+
+def variance_components(table):
+    """Decompose the predictive variance and compare coverage across histories."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11.5, 3.8))
+    fig.subplots_adjust(wspace=0.25, top=0.8, bottom=0.17)
+    _style(left, "Where does prediction variance come from?")
+    _style(right, "How often do the 95% intervals cover?")
+    ticks = np.arange(len(table))
+    left.bar(ticks, table.noise, width=0.58, color="#9ab4e6", label="Observation noise")
+    left.bar(
+        ticks, table.effect, bottom=table.noise, width=0.58, color=TEAL, label="Effect uncertainty"
+    )
+    left.legend(frameon=False, loc="upper right", fontsize=9)
+    right.axhline(95, color=MUTED, ls="--", lw=1)
+    right.scatter(ticks, 100 * table.coverage, color=TEAL, s=60, zorder=3)
+    for i, pct in enumerate(100 * table.coverage):
+        right.text(i, pct + 0.6, f"{pct:.1f}%", ha="center", color=INK, fontsize=10)
+    right.set(ylim=(90, 101), xlim=(-0.5, len(ticks) - 0.5), yticks=[90, 95, 100])
+    for ax in (left, right):
+        ax.set(xticks=ticks, xticklabels=table.index)
+        ax.set_xlabel("Number of observations", color=MUTED)
+    return fig
+
+
+def horizon_metrics(table):
+    """Report pointwise calibration and absolute uncertainty in the same weeks."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11.5, 3.8))
+    fig.subplots_adjust(wspace=0.25, top=0.8, bottom=0.17)
+    _style(left, "RatWeight  /  coverage by forecast week")
+    _style(right, "How large are the errors?   (g)")
+    x = table.index
+    left.axhline(95, color=MUTED, ls="--", lw=1.2, label="95% target")
+    left.plot(x, 100 * table.coverage, color=TEAL, lw=2, marker="o")
+    left.set(ylim=(min(80, 100 * table.coverage.min() - 3), 101), ylabel="Coverage (%)")
+    left.legend(frameon=False, loc="lower left", fontsize=9)
+    for name, label, colour in [
+        ("rmse_g", "RMSE", ORANGE),
+        ("effect_sd_g", "Effect SD", TEAL),
+        ("noise_sd_g", "Noise SD", "#785496"),
+    ]:
+        right.plot(x, table[name], color=colour, marker="o", lw=2, label=label)
+    right.set_ylim(bottom=0, top=table.rmse_g.max() * 1.35)
+    right.legend(frameon=False, loc="upper left", fontsize=9, ncol=3)
+    for ax in (left, right):
+        ax.set_xticks(x)
+        ax.set_xlabel("Week", color=MUTED)
+    return fig

@@ -5,6 +5,21 @@ Each notebook runs in its own kernel and writes an executed copy to
 `notebooks/executed/`. The cells use one CPU thread. The tables below come from
 Python 3.13.5, PyTorch 2.16.0 CPU, NumPy 2.5.5 and pandas 3.1.2.
 
+## Individual uncertainty
+
+[Notebook 06](06_uncertainty.ipynb) starts with 400 simulated subjects and
+0, 1, 5 or 20 observed responses. Compare the learned offsets and variances
+with the exact Gaussian posterior at the fitted scales. The notebook then
+fits a nonlinear affine model on the five RatWeight subject folds from
+notebook 05. Change `subjects` or `rat_ids` to see different trajectories.
+
+On the reference CPU run, 95% intervals covered 96.16% of 3,200 simulated
+future responses and 90.19% of 948 held-out weights. RatWeight RMSE was
+17.71 g with a mean interval width of 40.22 g. Coverage fell from 95.6%
+at week 9 to 86.1% at week 13, then reached 89.9% at week 14. These are
+pointwise diagnostics for one initialization. Observations within a rat
+are dependent. The separate architecture comparison below uses other fits.
+
 ## Matched forecast study
 
 | Notebook | Subjects | Folds | Last history visit | Scored visits |
