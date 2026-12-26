@@ -61,4 +61,4 @@ testpaths = ["tests"]
 addopts = "--import-mode=importlib"
 
 [tool.hatch.build.targets.sdist]
-include = ["/pygmem", "/tests", "/CONTRIBUTING.md", "/uv.lock"]
+include = ["/pygmem", "/tests", "/CONTRIBUTING.md", "/CHANGELOG.md", "/uv.lock"]
