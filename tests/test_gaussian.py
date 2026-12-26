@@ -25,3 +25,21 @@ def test_intercept_shrinks_small_groups_more():
     counts = torch.tensor([1.0, 9.0])
     effects = conditional(counts[:, None, None], counts[:, None], torch.ones(1, 1))
     torch.testing.assert_close(effects[:, 0], torch.tensor([0.5, 0.9]))
+
+
+def test_panel_likelihood_and_forecast():
+    import math
+
+    from pygmem import GaussianPanel
+
+    panel = GaussianPanel(1).double()
+    with torch.no_grad():
+        panel.log_noise.zero_()
+        panel.raw.fill_(1)
+    z = torch.ones(3, 1, dtype=torch.double)
+    mean = torch.zeros(2, 3, dtype=torch.double)
+    y = torch.tensor([[2.0, 4.0, 7.0], [1.0, -1.0, 0.0]], dtype=torch.double)
+    dist = torch.distributions.MultivariateNormal(mean, torch.eye(3, dtype=torch.double) + 1)
+    torch.testing.assert_close(panel(y, z), -dist.log_prob(y).mean() - 1.5 * math.log(2 * math.pi))
+    torch.testing.assert_close(panel.forecast(mean, y[:, :2], z), y[:, :2].sum(1, keepdim=True) / 3)
+    torch.testing.assert_close(panel.forecast(mean, y[:, :0], z), mean)

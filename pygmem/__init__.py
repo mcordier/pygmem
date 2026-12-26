@@ -1,6 +1,7 @@
 from .mixed import MixedModel
 from .neural import NeuralMixedModel, RandomEffect
+from .panel import GaussianPanel
 
-__all__ = ["MixedModel", "NeuralMixedModel", "RandomEffect"]
+__all__ = ["GaussianPanel", "MixedModel", "NeuralMixedModel", "RandomEffect"]
 
 __version__ = "0.2"
