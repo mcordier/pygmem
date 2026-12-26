@@ -14,6 +14,7 @@ dependencies = [
   "matplotlib>=3.8",
   "numpy>=1.26",
   "pandas>=2.2",
+  "patsy>=1.0",
   "scipy>=1.13",
   "torch>=2.6",
   "tqdm>=4.66",
@@ -23,7 +24,12 @@ dependencies = [
 Source = "https://github.com/mcordier/pygmem"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.11", "ty>=0.0.1"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.11",
+    "statsmodels>=0.14.4",
+    "ty>=0.0.1",
+]
 
 [tool.hatch.version]
 path = "pygmem/__init__.py"
