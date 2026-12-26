@@ -95,3 +95,14 @@ def test_slope_units_preserve_predictions_and_history(sample, scale):
         reference.predict(test, history=test.head(1)),
         atol=1e-6,
     )
+
+
+def test_full_rank_columns_can_still_alias_variances():
+    # Two distinct design rows for three unknown entries in the covariance.
+    data = pd.DataFrame(
+        {"id": np.arange(80) // 4, "x": np.arange(80) // 4 % 2, "y": np.arange(80) % 7}
+    )
+    with pytest.raises(ValueError, match="identifiable"):
+        MixedModel("y ~ x + (1 + x | id)").fit(data)
+    # A third distinct row makes the three quadratic coefficients identifiable.
+    MixedModel("y ~ x + (1 + x | id)").fit(data.assign(x=data.id % 3))

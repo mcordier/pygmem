@@ -56,6 +56,26 @@ def _likelihood(weighted: Tensor, logdet: Tensor, n: int):
     return nll, beta, variance
 
 
+def _check_identifiable(zz: Tensor, n: int) -> None:
+    """Check that group covariances separate all coefficients and the noise."""
+    groups, q, _ = zz.shape
+    # A full-rank block determines D once a residual direction identifies noise.
+    if q == 1 or (n > groups * q and (torch.linalg.matrix_rank(zz) == q).any()):
+        return
+
+    # Gram matrix of the derivatives of I * noise + Z D Z', summed over
+    # groups. Use Z'Z so no observation-sized matrix is needed.
+    rows, cols = torch.tril_indices(q, q)
+    i, j = rows[:, None], cols[:, None]
+    products = zz.flatten(1)
+    pairs = (products.T @ products).reshape(q, q, q, q)
+    gram = 0.5 * (pairs[i, rows, j, cols] + pairs[i, cols, j, rows])
+    trace = zz.sum(0)[rows, cols]
+    # Remove the projection on the noise derivative I (squared norm n).
+    if torch.linalg.matrix_rank(gram - trace.outer(trace) / n) < len(rows):
+        raise ValueError("Random covariance and residual variance are not identifiable")
+
+
 def fit_gaussian(x: Tensor, y: Tensor, z: Tensor, index: Tensor, groups: int):
     """Fit by maximum likelihood using only small sufficient statistics per iteration."""
     n, q = z.shape
@@ -68,6 +88,7 @@ def fit_gaussian(x: Tensor, y: Tensor, z: Tensor, index: Tensor, groups: int):
     gram = a.T @ a
     za = cross(z, a, index, groups)
     zz = cross(z, z, index, groups)
+    _check_identifiable(zz, n)
 
     def evaluate(params):
         if q > 1:
