@@ -60,3 +60,60 @@ def test_partial_pooling_penalty():
 def test_invalid_target():
     with pytest.raises(ValueError, match="binary"):
         neural("bernoulli").fit(torch.ones(1, 1), torch.tensor([2]), {})
+
+
+@pytest.mark.parametrize(("strategy", "shift"), [("joint", 0.25), ("alternating", 0.125)])
+def test_alternating_recomputes_group_gradient(strategy, shift):
+    projection = nn.Linear(1, 1, bias=False)
+    nn.init.zeros_(projection.weight)
+    model = NeuralMixedModel(
+        nn.Identity(), [RandomEffect("g", scale=None)], nn.Identity(), projection=projection
+    )
+    model.fit(
+        torch.ones(1, 1),
+        torch.ones(1),
+        {"g": [0]},
+        strategy=strategy,
+        lr=0.5,
+        lr_effects=0.25,
+        epochs=1,
+        optimizer=torch.optim.SGD,
+    )
+    assert projection.weight.item() == 0.5
+    assert model.coefficients[0].item() == shift
+
+
+def test_custom_loss_uses_response_mean_and_separate_penalty():
+    model = NeuralMixedModel(
+        nn.Identity(), [RandomEffect("id")], nn.Identity(), family="poisson", criterion=nn.L1Loss()
+    )
+    model.fit(torch.zeros(2, 1), torch.ones(2), {"id": [1, 1]}, epochs=1)
+    with torch.no_grad():
+        model.coefficients[0].fill_(2)
+    scores = torch.zeros(2, requires_grad=True)
+    loss = model.loss(scores, torch.tensor([2.0, 3.0]))
+    assert loss.item() == 5
+    loss.backward()
+    torch.testing.assert_close(scores.grad, -torch.ones(2))
+
+
+def test_poisson_overflow_is_reported_including_final_step():
+    model = NeuralMixedModel(nn.Identity(), [RandomEffect("id")], nn.Identity(), "poisson")
+    with pytest.raises(FloatingPointError, match="prediction"):
+        model.predict(torch.tensor([[89.0]]))
+    with pytest.raises(FloatingPointError, match="prediction"):
+        model.fit(torch.zeros(1, 1), torch.tensor([2.0]), {"id": [1]}, epochs=1, lr=100)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
+def test_cuda_fit_unknown_labels_and_checkpoint():
+    model = neural().cuda()
+    x = torch.zeros(6, 1, device="cuda")
+    groups = {"subject": torch.arange(6, device="cuda"), "site": ["x"] * 6}
+    model.fit(x, torch.ones(6, device="cuda"), groups, epochs=3, strategy="alternating")
+    copy = neural()
+    copy.load_state_dict(model.state_dict())
+    torch.testing.assert_close(copy.predict(x.cpu(), groups), model.predict(x, groups).cpu())
+    torch.testing.assert_close(
+        model.predict(x[:1], {"subject": [7], "site": ["a"]}), model.predict(x[:1])
+    )

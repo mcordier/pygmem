@@ -8,9 +8,18 @@ import numpy as np
 import pandas as pd
 import torch
 from torch import Tensor, nn
-from torch.nn import functional as F
 
-from ._training import evaluating
+from ._training import (
+    LINKS,
+    Criterion,
+    OptimizerFactory,
+    Strategy,
+    evaluating,
+    mean_loss,
+    optimize,
+    response,
+    validate_targets,
+)
 from .effects import RandomEffect, _apply_effect
 
 type Groups = Mapping[str, Sequence[str | int] | np.ndarray | pd.Series | Tensor]
@@ -57,11 +66,12 @@ class NeuralMixedModel(nn.Module):
         decoder: nn.Module,
         family: str = "gaussian",
         *,
+        criterion: Criterion | None = None,
         projection: nn.Linear | None = None,
         shared_l2: float | None = None,
     ):
         super().__init__()
-        if family not in {"gaussian", "poisson", "bernoulli"}:
+        if family not in LINKS:
             raise ValueError(f"Unknown family: {family}")
         if len({e.name for e in effects}) != len(effects):
             raise ValueError("Use unique effect names")
@@ -69,6 +79,7 @@ class NeuralMixedModel(nn.Module):
             shared_l2 = 0.01 if any(e.scale is not None for e in effects) else 0.0
         if not isfinite(shared_l2) or shared_l2 < 0:
             raise ValueError("Expected a finite nonnegative shared_l2")
+        self.criterion = criterion
         self.encoder, self.decoder = encoder, decoder
         self.projection = projection if projection is not None else nn.Identity()
         self.effects = tuple(effects)
@@ -144,15 +155,8 @@ class NeuralMixedModel(nn.Module):
         return self._scores(x, codes)
 
     def loss(self, scores: Tensor, y: Tensor) -> Tensor:
-        """Sum of negative log likelihood and prior penalty, up to constants."""
-        if scores.shape != y.shape:
-            raise ValueError("Scores and targets must have the same shape")
-        if self.family == "bernoulli":
-            nll = F.binary_cross_entropy_with_logits(scores, y, reduction="sum")
-        elif self.family == "poisson":
-            nll = F.poisson_nll_loss(scores, y, reduction="sum")
-        else:
-            nll = 0.5 * (scores - y).square().sum()
+        """Summed data loss plus fixed penalties. A custom criterion returns a mean."""
+        nll = y.numel() * mean_loss(scores, y, LINKS[self.family], self.criterion)
         for effect, weight in zip(self.effects, self.coefficients, strict=True):
             if effect.scale is not None:
                 nll = nll + 0.5 * (weight / effect.scale).square().sum()
@@ -166,34 +170,48 @@ class NeuralMixedModel(nn.Module):
         return [p for p in self.parameters() if p.requires_grad and p not in individual]
 
     def fit(
-        self, x: Tensor, y: Tensor, groups: Groups, *, epochs: int = 200, lr: float = 0.01
+        self,
+        x: Tensor,
+        y: Tensor,
+        groups: Groups,
+        *,
+        epochs: int = 200,
+        lr: float = 0.01,
+        lr_effects: float | None = None,
+        strategy: Strategy = "joint",
+        block_size: int = 1,
+        optimizer: OptimizerFactory = torch.optim.Adam,
     ) -> Self:
-        """Run full-batch Adam. Reuse network weights and reset group effects on each fit."""
-        if not len(x) or epochs < 1 or y.shape != (len(x),) or not torch.isfinite(y).all():
-            raise ValueError("Provide finite targets of shape (rows,) and positive epochs")
-        if self.family == "poisson" and ((y < 0) | (y != y.floor())).any():
-            raise ValueError("Poisson targets must be nonnegative integers")
-        if self.family == "bernoulli" and ((y != 0) & (y != 1)).any():
-            raise ValueError("Bernoulli targets must be binary")
+        """Fit full batches, reusing shared parameters and resetting individual effects.
+
+        Alternating training makes block_size passes over each block in turn.
+        Both strategies give each trainable parameter epochs updates.
+        """
+        if not len(x) or y.shape != (len(x),):
+            raise ValueError("Provide nonempty targets of shape (rows,)")
+        validate_targets(y, self.family)
         codes = self._codes(groups, x, fit=True)
-        optimizer = torch.optim.Adam(self.parameters(), lr=lr)
-        for _ in range(epochs):
-            optimizer.zero_grad()
-            scores = self._scores(x, codes)
-            loss = self.loss(scores, y.to(scores)) / len(x)
-            if not torch.isfinite(loss):
-                raise FloatingPointError("Non-finite objective. Check features and learning rate.")
-            loss.backward()
-            optimizer.step()
+
+        def losses():
+            yield self.loss(self._scores(x, codes), y) / len(x)
+
+        optimize(
+            losses,
+            self._shared_parameters(),
+            list(self.coefficients),
+            epochs=epochs,
+            lr=lr,
+            lr_effects=lr if lr_effects is None else lr_effects,
+            strategy=strategy,
+            block_size=block_size,
+            optimizer=optimizer,
+        )
+        with evaluating(self), torch.no_grad():
+            response(self._scores(x, codes), LINKS[self.family])
         return self
 
     @torch.inference_mode()
     def predict(self, x: Tensor, groups: Groups | None = None) -> Tensor:
-        """Return conditional means. Missing history uses zero shifts, without marginalization."""
+        """Conditional means with zero effects for missing or unknown labels."""
         with evaluating(self):
-            scores = self(x, groups)
-            if self.family == "bernoulli":
-                return scores.sigmoid()
-            if self.family == "poisson":
-                return scores.exp()
-            return scores
+            return response(self(x, groups), LINKS[self.family])

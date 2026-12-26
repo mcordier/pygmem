@@ -102,3 +102,17 @@ def test_invalid_width_and_group_codes():
         )
     with pytest.raises(ValueError, match="code"):
         MixedLinear(1, 1, 2)(torch.ones(2, 1), torch.tensor([1, -2]))
+
+
+def test_opposing_slopes_generalize_to_held_out_inputs():
+    t = torch.linspace(-1, 1, 81)
+    x, y = t.repeat(2)[:, None], torch.cat([t, -t])
+    ids = torch.arange(2).repeat_interleave(len(t))
+    train = torch.arange(len(x)) % len(t) % 4 != 0
+    torch.manual_seed(7)
+    model = NeuralMixedModel(
+        nn.Identity(), [RandomEffect("g", kind="slope")], nn.Identity(), projection=nn.Linear(1, 1)
+    )
+    model.fit(x[train], y[train], {"g": ids[train]}, epochs=400, lr=0.03)
+    pred = model.predict(x[~train], {"g": ids[~train]})
+    assert (pred - y[~train]).square().mean().sqrt() < 0.04
