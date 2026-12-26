@@ -23,24 +23,41 @@ class GaussianPanel(nn.Module):
         self.raw = nn.Parameter(torch.eye(q)[rows, cols])
         self.log_noise = nn.Parameter(torch.tensor(-1.5))
 
+    def _design(self, z: Tensor) -> Tensor:
+        if z.ndim != 2 or not len(z) or z.size(1) != self.q:
+            raise ValueError("Expected a nonempty design with one column per random coefficient")
+        return z @ factor(self.raw, self.q)
+
     def covariance(self, z: Tensor) -> Tensor:
         """Return Z D Z' plus independent observation noise."""
-        if z.ndim != 2 or z.size(1) != self.q:
-            raise ValueError("Expected one design column per random coefficient")
-        a = z @ factor(self.raw, self.q)
+        a = self._design(z)
         identity = torch.eye(len(z), device=z.device, dtype=z.dtype)
         return a @ a.T + (2 * self.log_noise).exp() * identity
 
+    def _condition(self, residuals: Tensor, a: Tensor) -> tuple[Tensor, Tensor]:
+        # Solve in coefficient space. Promote before forming products so the
+        # unit diagonal survives long grids with large time coordinates.
+        eye = torch.eye(self.q, device=a.device, dtype=a.dtype)
+        chol = torch.linalg.cholesky(eye + a.T @ a)
+        weights = torch.cholesky_solve(a.T @ residuals.T, chol)
+        return weights.T, chol.diag().log().sum()
+
     def forward(self, residuals: Tensor, z: Tensor) -> Tensor:
         """Mean negative marginal log likelihood per trajectory, up to a constant."""
-        if residuals.ndim != 2 or residuals.size(1) != len(z):
-            raise ValueError("Expected one residual per occasion and group")
-        chol = torch.linalg.cholesky(self.covariance(z))
-        white = torch.linalg.solve_triangular(chol, residuals.T, upper=False)
-        return chol.diag().log().sum() + 0.5 * white.square().sum(0).mean()
+        a = self._design(z)
+        if residuals.ndim != 2 or not len(residuals) or residuals.size(1) != len(z):
+            raise ValueError("Expected one residual per occasion and at least one group")
+        noise = self.log_noise.double().exp()
+        a, r = a.double() / noise, residuals.double() / noise
+        weights, logdet = self._condition(r, a)
+        # Penalized residuals avoid cancellation in the Woodbury quadratic form.
+        energy = (r - weights @ a.T).square().sum() + weights.square().sum()
+        loss = len(z) * self.log_noise.double() + logdet + 0.5 * energy / len(r)
+        return loss.to(residuals)
 
     def forecast(self, mean: Tensor, history: Tensor, z: Tensor) -> Tensor:
         """Condition full mean curves on observed prefixes. Return only future means."""
+        a = self._design(z)
         if (
             mean.ndim != 2
             or mean.size(1) != len(z)
@@ -53,6 +70,7 @@ class GaussianPanel(nn.Module):
             raise ValueError("History extends beyond the observation grid")
         if not k:
             return mean
-        v = self.covariance(z)
-        gain = torch.linalg.solve(v[:k, :k], v[:k, k:])
-        return mean[:, k:] + (history - mean[:, :k]) @ gain
+        noise = self.log_noise.double().exp()
+        r = (history.double() - mean[:, :k].double()) / noise
+        weights, _ = self._condition(r, a[:k].double() / noise)
+        return mean[:, k:] + (weights @ a[k:].double().T).to(mean)

@@ -82,3 +82,62 @@ def test_mixed_batch_routes_gradients_by_row():
     model(x, x, torch.tensor([1, 0, 1])).sum().backward()
     assert model.linears["0"].weight.grad.item() == 3
     assert model.linears["1"].weight.grad.item() == 7
+
+
+@pytest.mark.parametrize("n_z", [1, 2])
+def test_neural_uses_z_and_distinct_fixed_outputs(n_z):
+    model = GMEM(1, n_z, 2, enc_in=(1, 3), enc_out=(4, 1))
+    net = model.model
+    assert net.linear_f.linear.weight.shape == (4, 3)
+    assert not any(k.startswith("linears.") for k in net.state_dict())
+    with torch.no_grad():
+        for param in net.parameters():
+            param.fill_(1)
+    args = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 1.0]]), [0], list(range(1, n_z + 1)), [0, 0]
+    a, b = model.predict(*args)
+    assert b > a
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable"),
+        ),
+    ],
+)
+def test_double_precision_model_data_and_training(device):
+    model = GMEM(1, 1, 2, family="poisson")
+    model.model.to(device=device, dtype=torch.double)
+    args = np.array([[0, 1], [1, 2], [0, 2], [1, 3]]), [0], [0], [0, 0, 1, 1]
+    model.fit(*args, 1, epochs=2, strategy="alternating", save_model=False)
+    pred = model.predict(*args)
+    assert pred.dtype == np.float64 and (pred > 0).all()
+    with pytest.raises(ValueError, match="one target"):
+        model.fit(*args, [0, 1], epochs=1, save_model=False)
+
+
+def test_legacy_named_family_matches_link_and_checks_targets():
+    model = GMEM(1, 1, 2, family="bernoulli")
+    other = GMEM(1, 1, 2, theta=torch.sigmoid)
+    other.model.load_state_dict(model.model.state_dict())
+    args = np.array([[0, 1], [1, 2]]), [0], [0], [0, 1]
+    np.testing.assert_array_equal(model.predict(*args), other.predict(*args))
+    with pytest.raises(ValueError, match="binary"):
+        model.fit(*args, 1, epochs=1, save_model=False)
+
+
+def test_load_early_shared_scalar_checkpoint(tmp_path):
+    model = GMEM(1, 1, 1, enc_in=(1, 3), enc_out=(2, 1))
+    state = model.model.state_dict()
+    for key, tensor in list(state.items()):
+        if key.startswith("linear_mixed_effects.linear_f."):
+            state[key] = tensor[:1]
+        if key.startswith("linear_mixed_effects."):
+            state[key.removeprefix("linear_mixed_effects.")] = state[key]
+    torch.save(state, model.get_model_path(tmp_path))
+    model.load(tmp_path)
+    for param in model.model.linear_f.parameters():
+        torch.testing.assert_close(param[0], param[1])

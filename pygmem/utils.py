@@ -1,13 +1,13 @@
-import matplotlib.pyplot as plt
+"""Small helpers for the original examples."""
+
 import numpy as np
 import torch
 
 
-# Plot data function
 def plot_data(regression_type, X, y, predictions=None, figure_file=None):
-    """
-    Function which plot the data easily (to modify)
-    """
+    """Plot observed and predicted values, optionally saving the figure."""
+    import matplotlib.pyplot as plt
+
     plt.scatter(X, y, s=80, label="True labels", alpha=0.2)
     if predictions is not None:
         if regression_type == "Classification":
@@ -17,14 +17,12 @@ def plot_data(regression_type, X, y, predictions=None, figure_file=None):
     plt.ylabel("y")
     plt.title(f"{regression_type} data")
     plt.legend()
-    # if figure_file is not None:
-    #     plt.savefig(figure_file)
+    if figure_file is not None:
+        plt.savefig(figure_file)
     plt.show()
 
 
-def weighted_mse_loss(inputs, target):
-    weight = (target + 1) / (torch.sum(target + 1))
-    # print(weight)
-    # print(torch.mean(inputs - target)**2)
-    # print(torch.sum(target * ((inputs - target) ** 2 )/scale))
-    return torch.sum(weight * ((inputs - target) ** 2))
+def weighted_mse_loss(inputs: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    """Mean squared error weighted by one plus each observed count."""
+    weights = target + 1
+    return (weights * (inputs - target).square()).sum() / weights.sum()

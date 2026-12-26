@@ -51,3 +51,36 @@ def test_panel_covariance_has_a_learning_signal_at_initialization():
     panel = GaussianPanel(1)
     panel(torch.zeros(2, 3), torch.ones(3, 1)).backward()
     assert panel.raw.grad.abs().sum() > 0
+
+
+def test_long_float_panel_matches_dense_double_precision():
+    from pygmem import GaussianPanel
+
+    panel = GaussianPanel(2)
+    z = torch.stack((torch.ones(150), torch.arange(150)), dim=1).requires_grad_()
+    y = torch.stack((z[:, 1].sin(), z[:, 1].cos())).detach()
+    loss = panel(y, z)
+    pred = panel.forecast(torch.zeros_like(y), y[:, :70], z)
+    loss.backward()
+    for tensor in (z, *panel.parameters()):
+        assert torch.isfinite(tensor.grad).all()
+
+    v = GaussianPanel(2).double().covariance(z.detach().double())
+    quadratic = (y.double() * torch.linalg.solve(v, y.double().T).T).sum() / len(y)
+    expected = y[:, :70].double() @ torch.linalg.solve(v[:70, :70], v[:70, 70:])
+    torch.testing.assert_close(loss, (0.5 * (v.logdet() + quadratic)).float())
+    torch.testing.assert_close(pred, expected.float())
+
+
+def test_empty_panel_and_invalid_design():
+    import pytest
+
+    from pygmem import GaussianPanel
+
+    panel = GaussianPanel(1)
+    with pytest.raises(ValueError, match="group"):
+        panel(torch.empty(0, 3), torch.ones(3, 1))
+    with pytest.raises(ValueError, match="design"):
+        panel.forecast(torch.zeros(2, 3), torch.empty(2, 0), torch.ones(3, 2))
+    independent = GaussianPanel(0)
+    assert torch.isfinite(independent(torch.ones(2, 3), torch.empty(3, 0)))
