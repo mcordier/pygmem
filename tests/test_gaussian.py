@@ -84,3 +84,20 @@ def test_empty_panel_and_invalid_design():
         panel.forecast(torch.zeros(2, 3), torch.empty(2, 0), torch.ones(3, 2))
     independent = GaussianPanel(0)
     assert torch.isfinite(independent(torch.ones(2, 3), torch.empty(3, 0)))
+
+
+def test_panel_keeps_fractional_results_for_integer_observations():
+    from pygmem import GaussianPanel
+
+    panel = GaussianPanel(1)
+    z = torch.ones(3, 1)
+    observations = torch.tensor([[1, 2, 3]])
+    loss = panel(observations, z)
+    torch.testing.assert_close(loss, panel(observations.float(), z))
+    loss.backward()
+    assert panel.log_noise.grad is not None
+    history = observations[:, :1] + 1
+    torch.testing.assert_close(
+        panel.forecast(observations, history, z),
+        panel.forecast(observations.float(), history.float(), z),
+    )

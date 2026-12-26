@@ -53,7 +53,7 @@ class GaussianPanel(nn.Module):
         # Penalized residuals avoid cancellation in the Woodbury quadratic form.
         energy = (r - weights @ a.T).square().sum() + weights.square().sum()
         loss = len(z) * self.log_noise.double() + logdet + 0.5 * energy / len(r)
-        return loss.to(residuals)
+        return loss.to(torch.promote_types(residuals.dtype, z.dtype))
 
     def forecast(self, mean: Tensor, history: Tensor, z: Tensor) -> Tensor:
         """Condition full mean curves on observed prefixes. Return only future means."""
@@ -68,6 +68,7 @@ class GaussianPanel(nn.Module):
         k = history.size(1)
         if k > len(z):
             raise ValueError("History extends beyond the observation grid")
+        mean = mean.to(torch.promote_types(mean.dtype, z.dtype))
         if not k:
             return mean
         noise = self.log_noise.double().exp()

@@ -19,6 +19,7 @@ from ._training import (
     optimize,
     response,
     validate_targets,
+    validate_training,
 )
 from .effects import RandomEffect, _apply_effect
 
@@ -157,9 +158,11 @@ class NeuralMixedModel(nn.Module):
     def loss(self, scores: Tensor, y: Tensor) -> Tensor:
         """Summed data loss plus fixed penalties. A custom criterion returns a mean."""
         nll = y.numel() * mean_loss(scores, y, LINKS[self.family], self.criterion)
-        for effect, weight in zip(self.effects, self.coefficients, strict=True):
-            if effect.scale is not None:
-                nll = nll + 0.5 * (weight / effect.scale).square().sum()
+        # Before the first fit, population scores have no group coefficients to penalize.
+        for i, weight in enumerate(self.coefficients):
+            scale = self.effects[i].scale
+            if scale is not None:
+                nll = nll + 0.5 * (weight / scale).square().sum()
         if self.shared_l2:
             for p in self._shared_parameters():
                 nll = nll + 0.5 * self.shared_l2 * p.square().sum()
@@ -189,6 +192,8 @@ class NeuralMixedModel(nn.Module):
         """
         if not len(x) or y.shape != (len(x),):
             raise ValueError("Provide nonempty targets of shape (rows,)")
+        lr_effects = lr if lr_effects is None else lr_effects
+        validate_training(epochs, block_size, strategy, lr, lr_effects)
         validate_targets(y, self.family)
         codes = self._codes(groups, x, fit=True)
 
@@ -201,7 +206,7 @@ class NeuralMixedModel(nn.Module):
             list(self.coefficients),
             epochs=epochs,
             lr=lr,
-            lr_effects=lr if lr_effects is None else lr_effects,
+            lr_effects=lr_effects,
             strategy=strategy,
             block_size=block_size,
             optimizer=optimizer,

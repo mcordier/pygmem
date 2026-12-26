@@ -141,3 +141,12 @@ def test_load_early_shared_scalar_checkpoint(tmp_path):
     model.load(tmp_path)
     for param in model.model.linear_f.parameters():
         torch.testing.assert_close(param[0], param[1])
+
+
+def test_invalid_training_options_preserve_legacy_weights():
+    model = GMEM(1, 1, 2)
+    args = np.arange(8).reshape(4, 2), [0], [0], [0, 0, 1, 1]
+    before = model.predict(*args)
+    with pytest.raises(ValueError, match="epochs"):
+        model.fit(*args, 1, epochs=0, reset_weights=True, save_model=False)
+    np.testing.assert_array_equal(model.predict(*args), before)
