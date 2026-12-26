@@ -6,64 +6,36 @@ from tqdm import tqdm
 
 
 class Dataset_gmem(Dataset):
-    """
-    Customized Dataset class for pytorch data ingestion
+    """Tensor view of tabular features and one integer group per observation."""
 
-    Args:
-    ----------
-        data : pandas.DataFrame or array-like
-
-        X : [str]
-            column names for fixed effects
-
-        Z : [str]
-            column names for fixed effects
-
-        group_ids : [int]
-            list of ids for the group index (no multi-groups)
-
-        n_samples : int
-
-        nl_fun : function
-
-    Attributes
-    ----------
-
-    """
-    def __init__(self, data, X, Z, group_ids, y, transform=None):
-        """
-        """
-        self.grp_unique_ids = np.unique(group_ids)
+    def __init__(self, data, X, Z, group_ids, y=None, transform=None):
+        ids = np.asarray(group_ids)
+        if ids.shape != (len(data),) or (ids.size and ids.dtype.kind not in "iu"):
+            raise ValueError("Expected one integer group ID per row")
+        self.grp_unique_ids = np.unique(ids)
         self.data = data
-        if isinstance(data, pd.DataFrame):
-            # X, Z and Y needs to be list of columns or a column
-            self.x = self.data[X].values
-            self.z = self.data[Z].values
-            self.y = self.data[y].values
-        elif isinstance(data, np.array):
-            # X, Z and Y needs to be list of integers
-            self.x = self.data[:, X]
-            self.z = self.data[:, Z]
-            self.y = self.data[:, y]
-        else:
-            raise Exception('not good data type')
-        self.y = torch.tensor(self.y,  dtype=torch.float32).unsqueeze(-1)
-        self.x = torch.tensor(self.x, dtype=torch.float32)
-        self.z = torch.tensor(self.z, dtype=torch.float32)
-        self.group_ids = torch.tensor(group_ids, dtype=torch.long)
+
+        def values(columns):
+            if isinstance(data, pd.DataFrame):
+                return data[columns].to_numpy(dtype=np.float32)
+            if isinstance(data, np.ndarray):
+                return data[:, columns]
+            raise TypeError("Expected a DataFrame or NumPy array")
+
+        self.x = torch.tensor(values(X), dtype=torch.float32)
+        self.z = torch.tensor(values(Z), dtype=torch.float32)
+        self.y = None if y is None else torch.tensor(values(y), dtype=torch.float32).reshape(-1, 1)
+        self.group_ids = torch.tensor(ids.copy(), dtype=torch.long)
         self.transform = transform
 
     def __len__(self):
         return len(self.data)
 
     def __getitem__(self, idx):
-        sample = {'x': self.x[idx], 'y': self.y[idx],
-                  'z': self.z[idx], 'group_ids': self.group_ids[idx]}
-
-        if self.transform:
-            sample = self.transform(sample)
-
-        return sample
+        sample = {"x": self.x[idx], "z": self.z[idx], "group_ids": self.group_ids[idx]}
+        if self.y is not None:
+            sample["y"] = self.y[idx]
+        return self.transform(sample) if self.transform else sample
 
 
 class Dataset_simulated(Dataset):
@@ -193,8 +165,8 @@ def generate_dataloader_indexed(dataset):
     '''
 
     # Train loaders by batch of same iDs
-    group_ids = np.array(dataset.group_ids)
-    grp_unique_ids = np.array(dataset.group_ids.unique())
+    group_ids = dataset.group_ids.numpy()
+    grp_unique_ids = dataset.grp_unique_ids
 
     # Create a list of the index (userId) of each value for the sampler
     group_index = np.empty((grp_unique_ids.max()+1,), dtype=object)

@@ -93,22 +93,25 @@ class GMEM():
         self.criterion = criterion
         self.max_iterations = max_iterations
 
-    def predict(self, df, X, Z, groups):
-        df['y'] = -1
-        dataset = Dataset_gmem(df, X, Z, groups, 'y')
-        train_dataloader = generate_dataloader_indexed(dataset)
-        running_loss = 0
-        res = []
-        for i_batch, sample_batched in enumerate(dataset):
-            x, z, y, group_id = sample_batched['x'], sample_batched[
-                'z'], sample_batched['y'], sample_batched['group_ids']
-            eta_hat = self.model(x, z, str(group_id.item()))
-            y_pred = self.theta(eta_hat)
-            res.append(y_pred[0].item())
-            # loss = self.criterion(y_pred, y)
-            # running_loss += loss.item()  # *len(sample_batched)
-        # print('running_loss:' + str(running_loss))
-        return(np.array(res))
+    def _dataset(self, df, X, Z, groups, y=None):
+        data = Dataset_gmem(df, X, Z, groups, y)
+        if len(data) and (data.group_ids.min() < 0 or data.group_ids.max() >= self.n_groups):
+            raise ValueError("Unknown group ID")
+        return data
+
+    @torch.inference_mode()
+    def predict(self, df, X, Z, groups) -> np.ndarray:
+        """Return predictions in input order without modifying the input or training mode."""
+        data = self._dataset(df, X, Z, groups)
+        training = self.model.training
+        try:
+            self.model.eval()
+            return np.array([
+                self.theta(self.model(x, z, str(group))).item()
+                for x, z, group in zip(data.x, data.z, data.group_ids.tolist(), strict=True)
+            ])
+        finally:
+            self.model.train(training)
 
     def fit(
         self,
@@ -161,7 +164,7 @@ class GMEM():
         Returns
         -------
         """
-        dataset = Dataset_gmem(df, X, Z, groups, y)
+        dataset = self._dataset(df, X, Z, groups, y)
         self.dataset = dataset
         train_dataloader_f = DataLoader(dataset, batch_size=100,
                                         shuffle=True, num_workers=0)
