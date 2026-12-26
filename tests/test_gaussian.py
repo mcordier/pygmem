@@ -43,3 +43,11 @@ def test_panel_likelihood_and_forecast():
     torch.testing.assert_close(panel(y, z), -dist.log_prob(y).mean() - 1.5 * math.log(2 * math.pi))
     torch.testing.assert_close(panel.forecast(mean, y[:, :2], z), y[:, :2].sum(1, keepdim=True) / 3)
     torch.testing.assert_close(panel.forecast(mean, y[:, :0], z), mean)
+
+
+def test_panel_covariance_has_a_learning_signal_at_initialization():
+    from pygmem import GaussianPanel
+
+    panel = GaussianPanel(1)
+    panel(torch.zeros(2, 3), torch.ones(3, 1)).backward()
+    assert panel.raw.grad.abs().sum() > 0

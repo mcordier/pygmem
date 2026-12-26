@@ -19,7 +19,8 @@ class GaussianPanel(nn.Module):
         if q < 0:
             raise ValueError("The number of random coefficients must be nonnegative")
         self.q = q
-        self.raw = nn.Parameter(torch.zeros(q * (q + 1) // 2))
+        rows, cols = torch.tril_indices(q, q)
+        self.raw = nn.Parameter(torch.eye(q)[rows, cols])
         self.log_noise = nn.Parameter(torch.tensor(-1.5))
 
     def covariance(self, z: Tensor) -> Tensor:
