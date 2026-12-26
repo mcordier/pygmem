@@ -55,8 +55,8 @@ class MixedModel:
         x, z, y = _tensor(fixed), _tensor(random), _tensor(data[self.target])
         if not x.size(1) or not z.size(1) or torch.linalg.matrix_rank(x) < x.size(1):
             raise ValueError("Expected nonempty designs and full-rank fixed effects")
-        if torch.linalg.matrix_rank(torch.column_stack((x, y))) == x.size(1):
-            raise ValueError("No residual variation after fitting fixed effects")
+        if torch.linalg.matrix_rank(z) < z.size(1):
+            raise ValueError("Expected full-rank random effects")
         beta, noise, root, zz, zr, loglik = fit_gaussian(
             x, y, z, torch.from_numpy(codes), len(labels)
         )
@@ -88,7 +88,7 @@ class MixedModel:
             raise RuntimeError("Call fit before predict")
         if population and history is not None:
             raise ValueError("Population predictions cannot use history")
-        if data.empty:
+        if len(data) == 0:
             return np.empty(0)
         x, z = self._design(data)
         mean = x @ self._beta
@@ -97,10 +97,10 @@ class MixedModel:
 
         ids = self._labels(data)
         labels = ids.unique()
-        # Missing labels index the final zero row, the prior for an unseen group.
         lookup = self.groups_.get_indexer(labels)
-        zz = torch.nn.functional.pad(self._zz, (0, 0, 0, 0, 0, 1))[lookup]
-        zr = torch.nn.functional.pad(self._zr, (0, 0, 0, 1))[lookup]
+        zz, zr = self._zz[lookup], self._zr[lookup]
+        zz[lookup < 0] = 0
+        zr[lookup < 0] = 0
         if history is not None and not history.empty:
             index = torch.from_numpy(labels.get_indexer(self._labels(history)))
             keep = index >= 0

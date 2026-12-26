@@ -51,3 +51,28 @@ def test_invalid_inputs(sample):
         model.fit(sample.assign(id=None))
     with pytest.raises(ValueError, match="rank"):
         model.fit(sample.assign(x=1))
+
+
+@pytest.mark.parametrize(("offset", "amplitude"), [(0, 1.3), (1e8, 3), (0, 0.4)])
+def test_balanced_pairs_match_closed_form_ml(offset, amplitude):
+    # Within-pair deviations are +/-1. Between-pair means are offset +/- amplitude.
+    means = np.repeat(np.tile([-amplitude, amplitude], 20), 2)
+    y = offset + means + np.tile([-1, 1], 40)
+    data = pd.DataFrame({"id": np.arange(80) // 2, "y": y})
+    model = MixedModel("y ~ 1 + (1 | id)").fit(data)
+    expected = max(0, amplitude**2 - 1)
+    assert model.covariance_[0, 0] == pytest.approx(expected, abs=1e-6)
+    assert model.residual_variance_ == pytest.approx(min(2, 1 + amplitude**2))
+    np.testing.assert_allclose(
+        model.predict(data) - offset, means * expected / (1 + expected), atol=1e-6
+    )
+    np.testing.assert_allclose(
+        model.predict(pd.DataFrame(index=[1, 2]), population=True), [offset] * 2, atol=1e-8
+    )
+
+
+def test_degenerate_designs(sample):
+    with pytest.raises(ValueError, match="random"):
+        MixedModel("y ~ 1 + (0 + z | id)").fit(sample.assign(z=0))
+    with pytest.raises(ValueError, match="residual"):
+        MixedModel("y ~ x + (1 | id)").fit(sample.assign(y=1 + 3 * sample.x))
