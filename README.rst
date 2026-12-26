@@ -183,7 +183,7 @@ identify the same groups at training and prediction time.
 The original examples use relative paths and write to ``model_dir`` by default.
 Run them from a separate directory containing a link to ``examples/data``.
 
-See the `project roadmap <ROADMAP.md>`_ for planned changes.
+See the `reproducible experiments <notebooks/README.md>`_ for synthetic and longitudinal comparisons.
 
 Migration from 0.2
 ------------------

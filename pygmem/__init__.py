@@ -5,4 +5,4 @@ from .panel import GaussianPanel
 
 __all__ = ["GaussianPanel", "MixedLinear", "MixedModel", "NeuralMixedModel", "RandomEffect"]
 
-__version__ = "0.2"
+__version__ = "0.3.0rc1"
