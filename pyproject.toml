@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pygmem"
+dynamic = ["version"]
+description = "Mixed-effects models for statistical learning with PyTorch"
+readme = "README.rst"
+requires-python = ">=3.12"
+authors = [{ name = "Matthieu Cordier" }]
+license-files = ["LICENSE.txt"]
+dependencies = [
+  "matplotlib>=3.8",
+  "numpy>=1.26",
+  "pandas>=2.2",
+  "scipy>=1.13",
+  "torch>=2.6",
+  "tqdm>=4.66",
+]
+
+[project.urls]
+Source = "https://github.com/mcordier/pygmem"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.11", "ty>=0.0.1"]
+
+[tool.hatch.version]
+path = "pygmem/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pygmem"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
