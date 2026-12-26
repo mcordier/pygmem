@@ -41,6 +41,50 @@ the population mean. Provide extra labeled rows with ``history=...`` to
 adapt predictions without refitting. Training observations already count
 towards the history. Use ``population=True`` to ignore all group effects.
 
+Neural mixed models
+-------------------
+
+Add group-specific shifts between two PyTorch modules. The grouping factors
+can be crossed. Here each subject belongs to one site.
+
+.. code-block:: python
+
+    import torch
+    from torch import nn
+    from pygmem import NeuralMixedModel, RandomEffect
+
+    torch.manual_seed(7)
+    x = torch.linspace(-1, 1, 80).reshape(-1, 1)
+    groups = {"patient": ["a", "b", "c", "d"] * 20, "site": [2, 2, 7, 7] * 20}
+    y = torch.poisson(torch.exp(x[:, 0]))
+    net = NeuralMixedModel(
+        encoder=nn.Sequential(nn.Linear(1, 8), nn.Tanh()),
+        effects=[RandomEffect("patient", dim=8), RandomEffect("site", dim=8)],
+        decoder=nn.Linear(8, 1),
+        family="poisson",
+    )
+    net.fit(x, y, groups)
+    rates = net.predict(x, groups)
+
+Use one-dimensional targets and an encoder of output shape (rows, dim).
+Move the whole model to the input device and dtype before fitting.
+The built-in full-batch optimizer estimates conditional modes with independent
+Gaussian penalties on the shifts. Set the prior standard deviation with
+``RandomEffect(..., scale=...)``. Each fit resets shifts and reuses network weights.
+
+Supported families are ``gaussian`` (unit variance), ``poisson`` (log link) and
+``bernoulli`` (logit link). Calling the module returns raw scores. Prediction
+applies the inverse link. Unseen labels get zero shifts, which generally
+differs from integrating over a random effect with a nonlinear link.
+Save the state dict and load it into the same architecture to restore both
+weights and label mappings.
+
+For Gaussian trajectories on a common time grid, ``GaussianPanel(q)`` provides
+a separate, exact marginal loss. Pass residuals of shape (groups, times)
+and a shared design of shape (times, q). Train the loss module's covariance
+parameters alongside the mean network. Its ``forecast`` method conditions
+on an observed prefix of each trajectory.
+
 Original GMEM API
 -----------------
 
@@ -62,3 +106,16 @@ The original examples use relative paths and write to ``model_dir`` by default.
 Run them from a separate directory containing a link to ``examples/data``.
 
 See the `project roadmap <ROADMAP.md>`_ for planned changes.
+
+Migration from 0.2
+------------------
+
+The legacy fit now optimizes fixed and group parameters jointly. Check
+learning rates when reproducing earlier experiments. Custom criteria
+receive predictions and targets. Previously ignored validation arguments
+raise an error. Use ``predict`` on a separate validation set instead.
+The internal alternating training helpers have been retired.
+
+Old nonlinear checkpoints omitted encoder and decoder weights. They cannot
+restore the learned function and must be retrained. Loading now reports
+missing keys. New checkpoints include these layers.
